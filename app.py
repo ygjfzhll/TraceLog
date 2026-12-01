@@ -2180,6 +2180,14 @@ def load_result(search_id):
 
 
 
+_orig_scope_filter = scope_filter
+
+
+def scope_filter(mode, value):
+    text = _orig_scope_filter(mode, value)
+    return text.replace("\\-", "-")
+
+
 def api_stats(sources, deploy_mode, namespaces, containers, window, time_from="", time_to="", include_other_formats=True, offset_days=0):
     span = time_filter(window, time_from, time_to, offset_days)
     prefix = "%s %s%s" % (span, scope_filter(deploy_mode, namespaces), container_filter(containers))
