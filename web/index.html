@@ -130,7 +130,6 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 #linkList .row-actions button:hover { background:#f8fafc; }
 #linkList .row-actions button.danger { color:#b42318; border-color:#fecdca; }
 #statsEditor[hidden] { display:none !important; }
-#feishuCard { display:none !important; }
 
 #page-stats > .top button.primary { height:34px; padding:0 14px; border-radius:8px; font-size:13px; }
 #projectStatList { padding:12px 18px; }
@@ -210,6 +209,15 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 .gpu-hit { fill:transparent; cursor:pointer; }
 .gpu-tip { position:absolute; z-index:2; pointer-events:none; background:#0f172a; color:#fff; border-radius:6px; padding:3px 8px; font-size:12px; white-space:nowrap; }
 .gpu-tip[hidden] { display:none !important; }
+
+#alertList .alert-row { display:grid; grid-template-columns:180px minmax(280px,1fr) auto; gap:12px; align-items:center; min-height:56px; border-bottom:1px solid var(--line); }
+#alertList .alert-row:last-child { border-bottom:0; }
+#alertList .alert-row.head { min-height:32px; color:var(--muted); font-size:12px; }
+#alertList input[type="url"], #alertList input[type="time"] { height:36px; margin:0; }
+#alertList label { margin:0; color:var(--ink); font-size:13px; display:flex; align-items:center; gap:6px; }
+#alertList .row-actions { display:flex; justify-content:flex-end; gap:6px; }
+#alertList .row-actions button { height:36px; padding:0 12px; background:#fff; color:#334155; border:1px solid #e6ebf2; border-radius:8px; cursor:pointer; }
+#alertList .row-actions button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
 </style>
 </head>
 <body>
@@ -221,6 +229,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <button type="button" data-page="stats">接口统计</button>
 <button type="button" data-page="reports" data-report="1">日志报表</button>
 <button type="button" data-page="datasources" data-data="1">数据接入</button>
+<button type="button" data-page="alerts">告警接入</button>
 <button type="button" data-page="projects">项目管理</button>
 <button type="button" data-page="sources" data-admin="1">日志接入</button>
 <button type="button" data-page="fields" data-admin="1">查询条件</button>
@@ -256,10 +265,10 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <div><label>时间范围</label><select name="window" id="statsWindow"><option value="15m" selected>最近 15 分钟</option><option value="1h">最近 1 小时</option><option value="6h">最近 6 小时</option><option value="custom">自定义</option></select></div>
 <div id="statsCustom" class="span-2" hidden><label>开始</label><input name="timeFrom" type="datetime-local" /><label>结束</label><input name="timeTo" type="datetime-local" /></div></div>
 <div class="actions"><button class="primary" type="submit">统计</button><label style="margin:0"><input name="realtime" value="1" type="checkbox" style="width:auto" /> 实时</label><select id="statsContainer" name="container" style="width:220px"><option value="">全部容器</option></select><button class="ghost" id="exportStats" type="button">导出</button></div></form>
-<section class="card" id="feishuCard" data-admin="1" style="margin-top:14px">
-<div class="fields"><div class="span-2"><label>飞书机器人地址</label><input id="feishuWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." /></div>
-<div><label>每天发送</label><input id="feishuTime" type="time" value="09:00" /></div>
-<div><label style="margin-top:28px"><input id="feishuEnabled" type="checkbox" style="width:auto" /> 开启</label></div></div>
+<section class="card" id="feishuCard" style="margin-top:14px">
+<div class="fields"><div><label>每天发送</label><input id="feishuTime" type="time" value="09:00" /></div>
+<div><label style="margin-top:28px"><input id="feishuEnabled" type="checkbox" style="width:auto" /> 定时发送</label></div></div>
+<div><label>飞书</label><select id="feishuPick"><option value="">请选择告警接入中的飞书</option></select></div>
 <div class="actions"><button class="primary" id="feishuSave" type="button">保存</button><button class="ghost" id="feishuSend" type="button">立即发送</button></div>
 <p class="meta" id="feishuStatus"></p></section></div>
 <div class="card" id="statList" hidden></div>
@@ -329,6 +338,9 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <div class="actions"><button class="primary" id="dataSourceSubmit" type="submit">保存</button><button class="ghost" id="dataSourceTest" type="button">测试连接</button></div>
 </form>
 <p class="meta" id="dataSourceStatus"></p></section>
+<section class="page" id="page-alerts"><div class="top"><h1>告警接入</h1></div>
+<div class="card" id="alertList"></div>
+<p class="meta" id="alertStatus"></p></section>
 <section class="page" id="page-reports"><div class="top"><h1>日志报表</h1><button class="primary" id="reportNew" type="button">新建报表</button></div>
 <div class="card" id="gpuBoard" style="margin-bottom:14px"><div class="top"><h2>GPU机器性能分析</h2><div class="gpu-tools"><select id="gpuSource"></select><select id="gpuWindow" class="window"><option value="1h">最近 1 小时</option><option value="6h">最近 6 小时</option><option value="24h" selected>最近 24 小时</option><option value="today">今天</option><option value="7d">最近 7 天</option><option value="30d">最近一月</option></select><button class="primary" id="gpuLoad" type="button">查看</button><button class="ghost" id="gpuFold" type="button">收起</button></div></div>
 <div id="gpuBody" hidden><p class="meta" id="gpuStatus"></p>
@@ -374,7 +386,7 @@ async function api(url, options) {
 }
 function esc(value) { return String(value ?? "").replace(/[&<>"]/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])); }
 function fmt(value) { return value ? String(value).replace("T"," ").slice(0,19) : ""; }
-document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); }; });
+document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); }; });
 $("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("logout").onclick = async () => { await fetch("/api/logout", { method:"POST" }); location.reload(); };
@@ -644,7 +656,7 @@ async function runStat(data) {
     slowMs = Number(result.slowMs) || 500;
     statsSortKey = "hits";
     statsSortDir = -1;
-    statResults[data.key] = { rows: statsRows, kind: statsKind, project_id: data.project_id, time_window: data.time_window };
+    statResults[data.key] = { rows: statsRows, kind: statsKind, project_id: data.project_id, time_window: data.time_window, name: data.name || "" };
     $("statsStatus").textContent = (result.limited ? "显示请求最多的前 " + statsRows.length + " 个" : "共 " + statsRows.length + " 个") + (result.note ? "。" + result.note : "");
     renderStats();
   } catch (error) { $("statsStatus").textContent = error.message; }
@@ -661,8 +673,9 @@ function exportStat(key) {
   sortedStats().forEach((item) => lines.push(columns.map(([field]) => { const value = item[field] ?? ""; return /[",\n]/.test(String(value)) ? '"' + String(value).replaceAll('"', '""') + '"' : value; }).join(",")));
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], {type:"text/csv"}));
-  const item = statItems().find((row) => statKey(row) === key);
-  link.download = ((item && item.name) || "统计") + ".csv";
+  const project = (window.projectCache || []).find((row) => String(row.id) === String(cached.project_id));
+  const fileName = String((project && project.name) || cached.name || "统计").replace(/[\\/:*?"<>|\r\n]/g, "").trim() || "统计";
+  link.download = fileName + ".csv";
   link.click();
   statsRows = previous;
 }
@@ -1284,8 +1297,34 @@ function projectStatData(id) {
 }
 async function actProjectStat(id, act) {
   if (act === "edit") return editProjectStat(id);
-  if (act === "export") return exportStat("project-" + id);
+  if (act === "export") return exportProjectStat(id);
   await runStat(projectStatData(id));
+}
+async function exportProjectStat(id) {
+  const data = projectStatData(id);
+  const project = (window.projectCache || []).find((row) => String(row.id) === String(id));
+  $("statResult").hidden = false;
+  $("statResultTitle").textContent = project ? project.name : "统计结果";
+  $("statsStatus").textContent = "正在统计并导出…";
+  const body = new URLSearchParams({projectId: data.project_id, window: data.time_window, timeFrom: data.time_from, timeTo: data.time_to, container: data.container_name});
+  if (data.realtime) body.set("realtime", "1");
+  try {
+    const result = await api("/api/api-stats", { method:"POST", body });
+    statsRows = result.rows || [];
+    statsKind = result.kind || "api";
+    statsNewMode = false;
+    if (!statsRows.length) { $("statsStatus").textContent = "这段时间没有可导出的数据"; renderStats(); return; }
+    const columns = statsColumns();
+    const lines = [columns.map((item) => item[1]).join(",")];
+    sortedStats().forEach((item) => lines.push(columns.map(([field]) => { const value = item[field] ?? ""; return /[",\n]/.test(String(value)) ? '"' + String(value).replaceAll('"', '""') + '"' : value; }).join(",")));
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], {type:"text/csv"}));
+    const fileName = String((project && project.name) || "统计").replace(/[\\/:*?"<>|\r\n]/g, "").trim() || "统计";
+    link.download = fileName + ".csv";
+    link.click();
+    $("statsStatus").textContent = "已导出 " + statsRows.length + " 条";
+    renderStats();
+  } catch (error) { $("statsStatus").textContent = error.message; }
 }
 async function editProjectStat(id) {
   const project = (window.projectCache || []).find((row) => String(row.id) === String(id));
@@ -1301,10 +1340,14 @@ async function editProjectStat(id) {
   if ($("statsForm").realtime) $("statsForm").realtime.checked = !!saved.realtime;
   await loadStatsContainers();
   if ($("statsContainer")) $("statsContainer").value = saved.container_name || "";
-  if ($("feishuWebhook")) {
-    $("feishuWebhook").value = saved.webhook || "";
+  if ($("feishuTime")) {
     $("feishuTime").value = saved.time || "09:00";
     $("feishuEnabled").checked = !!saved.enabled;
+    const pick = $("feishuPick");
+    const options = Object.values(projectStatSettings).filter((item) => item.webhook);
+    pick.innerHTML = "<option value=''>请选择告警接入中的飞书</option>" + options.map((item) => `<option value="${item.project_id}">${esc(item.name)}</option>`).join("");
+    const current = options.find((item) => item.webhook === saved.webhook);
+    pick.value = current ? String(current.project_id) : "";
     $("feishuStatus").textContent = saved.lastSentOn ? "最近发送 " + saved.lastSentOn : "";
   }
 }
@@ -1317,7 +1360,7 @@ function editorStatBody() {
     timeTo: form.timeTo.value,
     container: $("statsContainer").value,
     realtime: form.realtime && form.realtime.checked ? "1" : "",
-    webhook: $("feishuWebhook") ? $("feishuWebhook").value.trim() : "",
+    webhook: ($("feishuPick") && projectStatSettings[$("feishuPick").value] || {}).webhook || "",
     time: $("feishuTime") ? $("feishuTime").value : "09:00",
     enabled: $("feishuEnabled") && $("feishuEnabled").checked ? "1" : ""
   };
@@ -1531,6 +1574,30 @@ $("gpuLoad").onclick = () => loadGpu();
 $("gpuFold").onclick = () => { $("gpuBody").hidden = true; };
 $("gpuWindow").onchange = () => { if (!$("gpuBody").hidden) loadGpu(); };
 $("gpuSource").onchange = () => { if (!$("gpuBody").hidden) loadGpu(); };
+
+
+async function loadAlerts() {
+  const box = $("alertList");
+  box.innerHTML = "<p class='meta'>正在读取…</p>";
+  try {
+    const body = await api("/api/project-feishu/list", { method:"POST", body: new URLSearchParams() });
+    const rows = body.rows || [];
+    if (!rows.length) { box.innerHTML = "<p class='meta'>还没有项目。</p>"; return; }
+    box.innerHTML = "<div class='alert-row head'><span>项目</span><span>飞书</span><span></span></div>" + rows.map((item) => `<div class="alert-row" data-id="${item.project_id}"><b>${esc(item.name)}</b><input type="url" class="webhook" value="${esc(item.webhook || "")}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." /><span class="row-actions"><button class="primary" data-act="save" type="button">保存</button></span></div>`).join("");
+    box.querySelectorAll("button").forEach((button) => button.onclick = () => saveAlert(button.closest(".alert-row").dataset.id, button.dataset.act));
+    $("alertStatus").textContent = "";
+  } catch (error) { box.innerHTML = ""; $("alertStatus").textContent = error.message; }
+}
+async function saveAlert(id, act) {
+  const line = document.querySelector(`#alertList .alert-row[data-id="${id}"]`);
+  const body = new URLSearchParams({projectId: id, webhook: line.querySelector(".webhook").value.trim(), alert: "1"});
+  $("alertStatus").textContent = "正在保存…";
+  try {
+    await api("/api/project-feishu", { method:"POST", body });
+    $("alertStatus").textContent = "已保存";
+    loadAlerts();
+  } catch (error) { $("alertStatus").textContent = error.message; }
+}
 
 fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } });
 </script></body></html>

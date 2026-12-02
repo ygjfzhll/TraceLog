@@ -1624,7 +1624,7 @@ def project_feishu_rows(username):
                 rows.append({
                     "project_id": row["project_id"],
                     "name": row["name"],
-                    "webhook": (row.get("webhook") or "") if admin else "",
+                    "webhook": row.get("webhook") or "",
                     "enabled": int(row.get("enabled") or 0),
                     "time": "%02d:%02d" % (int(row.get("send_hour") or 9), int(row.get("send_minute") or 0)),
                     "time_window": row.get("time_window") or "15m",
@@ -1645,6 +1645,7 @@ def save_project_feishu(username, form):
     if window not in ("15m", "1h", "6h", "custom"):
         window = "15m"
     admin = bool(account_flags(username).get("is_admin"))
+    alert = (form.get("alert") or "") in ("1", "on", "true")
     webhook = (form.get("webhook") or "").strip()
     enabled = 1 if (form.get("enabled") or "") in ("1", "on", "true") else 0
     raw = (form.get("time") or "09:00").strip() or "09:00"
@@ -1654,18 +1655,38 @@ def save_project_feishu(username, form):
     hour, minute = int(hour_text), int(minute_text)
     if not (0 <= hour <= 23 and 0 <= minute <= 59):
         raise ValueError("发送时间不正确")
-    if admin and (enabled or webhook):
+    if alert and webhook:
         check_feishu_webhook(webhook)
     with connect() as conn:
         with conn.cursor() as cur:
             ensure_project_feishu(cur)
-            cur.execute("SELECT webhook, enabled, send_hour, send_minute FROM project_feishu WHERE project_id=%s", (int(project_id),))
+            cur.execute("SELECT webhook, enabled, send_hour, send_minute, time_window, time_from, time_to, container_name, realtime FROM project_feishu WHERE project_id=%s", (int(project_id),))
             current = cur.fetchone() or {}
-            if not admin:
-                webhook = current.get("webhook") or ""
+            if alert:
+                window = current.get("time_window") or window
+                form_time_from = current.get("time_from") or ""
+                form_time_to = current.get("time_to") or ""
+                form_container = current.get("container_name") or ""
+                form_realtime = int(current.get("realtime") or 0)
                 enabled = int(current.get("enabled") or 0)
-                hour = int(current.get("send_hour") or hour)
-                minute = int(current.get("send_minute") or minute)
+                hour = int(current.get("send_hour") or 9)
+                minute = int(current.get("send_minute") or 0)
+            else:
+                chosen = (form.get("webhook") or "").strip()
+                form_time_from = (form.get("timeFrom") or "")[:40]
+                form_time_to = (form.get("timeTo") or "")[:40]
+                form_container = (form.get("container") or "")[:128]
+                form_realtime = 1 if (form.get("realtime") or "") in ("1", "on", "true") else 0
+                if chosen:
+                    check_feishu_webhook(chosen)
+                    cur.execute("SELECT 1 FROM project_feishu WHERE webhook=%s", (chosen,))
+                    if not cur.fetchone():
+                        raise ValueError("请选择告警接入中的飞书")
+                    webhook = chosen
+                else:
+                    webhook = current.get("webhook") or ""
+                if enabled and not webhook:
+                    raise ValueError("请先选择飞书")
             cur.execute(
                 """
                 INSERT INTO project_feishu
@@ -1678,9 +1699,7 @@ def save_project_feishu(username, form):
                 """,
                 (
                     int(project_id), webhook, enabled, hour, minute, window,
-                    (form.get("timeFrom") or "")[:40], (form.get("timeTo") or "")[:40],
-                    (form.get("container") or "")[:128],
-                    1 if (form.get("realtime") or "") in ("1", "on", "true") else 0,
+                    form_time_from, form_time_to, form_container, form_realtime,
                 ),
             )
 
