@@ -124,7 +124,8 @@ def _create_sql(name):
           b3000 INT NOT NULL DEFAULT 0,
           bover INT NOT NULL DEFAULT 0,
           UNIQUE KEY uniq_stat (namespace_name(128), container_name, http_method, uri_hash, bucket_start),
-          KEY idx_bucket (bucket_start)
+          KEY idx_bucket (bucket_start),
+          KEY idx_bucket_read (bucket_start, container_name, namespace_name(64), http_method, uri_hash)
         )
     """ % name
 
@@ -151,6 +152,7 @@ def ensure_project_table(cur, project_id, project_name, namespaces):
         cur.execute("RENAME TABLE `%s` TO `%s`" % (existing, desired))
     cur.execute(_create_sql(desired))
     ensure_method_column(cur, desired)
+    ensure_read_index(cur, desired)
     cur.execute(
         """
         INSERT INTO stats_tables (project_id, project_name, table_name, namespaces, updated_at)
@@ -159,7 +161,6 @@ def ensure_project_table(cur, project_id, project_name, namespaces):
         """,
         (int(project_id), (project_name or "")[:80], desired, namespaces or "", datetime.now()),
     )
-    cur.execute("UPDATE `%s` SET project_name=%%s" % desired, ((project_name or "")[:80],))
     return desired
 
 
@@ -581,6 +582,15 @@ def catch_up_project(cur, project, last_closed, horizon):
         cursor += timedelta(minutes=5)
     return False
 
+
+
+def ensure_read_index(cur, table):
+    cur.execute("SHOW INDEX FROM `%s` WHERE Key_name='idx_bucket_read'" % table)
+    if cur.fetchone():
+        return
+    cur.execute(
+        "ALTER TABLE `%s` ADD INDEX idx_bucket_read (bucket_start, container_name, namespace_name(64), http_method, uri_hash)" % table
+    )
 
 
 def ensure_method_column(cur, table):

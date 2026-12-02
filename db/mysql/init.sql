@@ -216,6 +216,10 @@ WHERE NOT EXISTS (SELECT 1 FROM search_fields WHERE kind = 'log_id');
 INSERT IGNORE INTO feishu_slow_report (id, webhook, enabled, send_hour, send_minute)
 VALUES (1, '', 0, 9, 0);
 
+-- 每个项目的接口汇总表由程序按「项目首字母_命名空间」创建。
+-- 已有汇总表补查询索引：
+-- ALTER TABLE `项目汇总表` ADD INDEX idx_bucket_read (bucket_start, container_name, namespace_name(64), http_method, uri_hash);
+
 CREATE TABLE IF NOT EXISTS audit_logs (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   username VARCHAR(64) NOT NULL,
