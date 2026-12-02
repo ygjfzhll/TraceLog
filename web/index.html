@@ -75,6 +75,7 @@ body:not(.authed) .shell { display:none; }
 .home-search { display:flex; align-items:center; gap:8px; }
 .home-search select, .home-search input { width:auto; height:36px; margin:0; }
 .home-search .project { width:180px; }
+.home-search .link-name { width:180px; flex:none; }
 .home-search .kind { width:132px; }
 .home-search input { flex:1; min-width:160px; }
 .home-search .window { width:132px; flex:none; }
@@ -239,7 +240,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <main>
 
 <section class="page show" id="page-home"><div class="top"><h1>首页</h1></div>
-<form class="card home-search" id="homeSearch"><select id="homeProject" class="project"></select><select id="homeKind" class="kind"><option value="trace_id">Trace ID</option><option value="log_id">日志 ID</option><option value="user_id">用户 ID</option></select><input id="homeKeyword" placeholder="输入后直接查看链路" /><select id="homeWindow" class="window"><option value="5m">最近 5 分钟</option><option value="15m">最近 15 分钟</option><option value="1h" selected>最近 1 小时</option><option value="6h">最近 6 小时</option><option value="custom">自定义</option></select><input id="homeFrom" class="time" type="datetime-local" hidden /><input id="homeTo" class="time" type="datetime-local" hidden /><button class="primary" type="submit">查询</button></form>
+<form class="card home-search" id="homeSearch"><select id="homeProject" class="project"></select><select id="homeLink" class="link-name"><option value="" hidden></option></select><select id="homeKind" class="kind"><option value="trace_id">Trace ID</option><option value="log_id">日志 ID</option><option value="user_id">用户 ID</option></select><input id="homeKeyword" placeholder="输入后直接查看链路" /><select id="homeWindow" class="window"><option value="5m">最近 5 分钟</option><option value="15m">最近 15 分钟</option><option value="1h" selected>最近 1 小时</option><option value="6h">最近 6 小时</option><option value="custom">自定义</option></select><input id="homeFrom" class="time" type="datetime-local" hidden /><input id="homeTo" class="time" type="datetime-local" hidden /><button class="primary" type="submit">查询</button></form>
 <p class="meta" id="homeSearchStatus"></p>
 <section class="card" style="margin-top:14px"><h2>最近 1 小时报错最多的接口</h2><div id="homeAttention">正在加载…</div></section>
 <section class="card" id="homeReportCard" style="margin-top:14px"><h2>已保存的报表</h2><div id="homeReports">正在加载…</div></section></section>
@@ -497,7 +498,7 @@ $("searchForm").onsubmit = async (event) => { event.preventDefault(); const body
 
 function describeConditions(item) { let rows = []; try { rows = JSON.parse(item.conditions_json || "[]"); } catch (error) { rows = []; } return rows.filter((row) => row.keyword).map((row) => `${(window.fieldNames || {})[row.fieldId] || "条件"}=${row.keyword}`).join("；"); }
 function describeWindow(item) { const labels = { "5m":"最近 5 分钟", "15m":"最近 15 分钟", "1h":"最近 1 小时", "6h":"最近 6 小时" }; return item.time_window === "custom" ? `${item.time_from || ""} 至 ${item.time_to || ""}` : (labels[item.time_window] || ""); }
-async function loadLinks() { const body = await api("/api/links"); savedLinks = body.links || []; $("linkList").innerHTML = savedLinks.length ? "<table><tr><th>名称</th><th>项目</th><th>查询条件</th><th>时间</th><th>最近结果</th><th></th></tr>" + savedLinks.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.project_name || "")}</td><td>${esc(describeConditions(item))}</td><td>${esc(describeWindow(item))}</td><td>${esc(item.last_checked_at ? fmt(item.last_checked_at) + "，" + (item.last_event_count || 0) + " 条" : "还没查过")}</td><td class="row-actions"><button data-action="view" data-id="${item.id}" type="button">查看</button><button data-action="edit" data-id="${item.id}" type="button">编辑</button><button class="danger" data-action="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("") + "</table>" : "<p class='meta'>还没有保存的链路。</p>"; $("linkList").querySelectorAll("button").forEach((button) => button.onclick = () => useLink(button.dataset.id, button.dataset.action)); }
+async function loadLinks() { const body = await api("/api/links"); savedLinks = body.links || []; fillHomeLinks(); $("linkList").innerHTML = savedLinks.length ? "<table><tr><th>名称</th><th>项目</th><th>查询条件</th><th>时间</th><th>最近结果</th><th></th></tr>" + savedLinks.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.project_name || "")}</td><td>${esc(describeConditions(item))}</td><td>${esc(describeWindow(item))}</td><td>${esc(item.last_checked_at ? fmt(item.last_checked_at) + "，" + (item.last_event_count || 0) + " 条" : "还没查过")}</td><td class="row-actions"><button data-action="view" data-id="${item.id}" type="button">查看</button><button data-action="edit" data-id="${item.id}" type="button">编辑</button><button class="danger" data-action="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("") + "</table>" : "<p class='meta'>还没有保存的链路。</p>"; $("linkList").querySelectorAll("button").forEach((button) => button.onclick = () => useLink(button.dataset.id, button.dataset.action)); }
 function useLink(id, action) { const item = savedLinks.find((link) => String(link.id) === String(id)); if (!item) return; if (action === "delete") { if (!confirm("删除这条链路？")) return; api("/api/links/delete", { method:"POST", body: new URLSearchParams({id}) }).then(loadLinks); return; } $("linkId").value = action === "edit" ? item.id : ""; $("linkName").value = item.name; $("projectSelect").value = item.project_id; $("searchWindow").value = item.time_window || "1h"; $("searchForm").timeFrom.value = item.time_from || ""; $("searchForm").timeTo.value = item.time_to || ""; $("customTime").hidden = item.time_window !== "custom"; let conditions = []; try { conditions = JSON.parse(item.conditions_json || "[]"); } catch (error) { conditions = []; } fillConditions(conditions); $("traceWork").hidden = false; if (action === "view") $("searchForm").requestSubmit(); }
 $("newLink").onclick = () => { $("linkId").value = ""; $("linkName").value = ""; fillConditions([{}]); $("searchStatus").textContent = ""; $("traceWork").hidden = false; };
 $("saveLink").onclick = async () => { const body = formBody($("searchForm")); body.set("name", $("linkName").value.trim()); body.set("id", $("linkId").value); body.set("conditions", JSON.stringify(currentConditions())); try { await api("/api/links", { method:"POST", body }); $("searchStatus").textContent = "已保存"; $("traceWork").hidden = true; loadLinks(); } catch (error) { $("searchStatus").textContent = error.message; } };
@@ -878,33 +879,45 @@ $("openPassword").onclick = () => { $("passwordForm").hidden = false; };
 document.querySelectorAll("[data-close]").forEach((button) => button.onclick = () => { $(button.dataset.close).hidden = true; });
 $("userForm").onsubmit = async (event) => { event.preventDefault(); const body = formBody(event.target); body.set("canCreateProject", $("canCreateProject").checked ? "1" : ""); body.set("canDataSource", $("canDataSource").checked ? "1" : ""); body.set("canReport", $("canReport").checked ? "1" : ""); try { await api($("userEditing").value ? "/api/users/permissions" : "/api/users", { method:"POST", body }); $("userForm").hidden = true; loadUsers(); } catch (error) { $("userStatus").textContent = error.message; } };
 $("passwordForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/password", { method:"POST", body: formBody(event.target) }); $("passwordForm").hidden = true; } catch (error) { $("passwordStatus").textContent = error.message; } };
-function fillHomeProjects() { const select = $("homeProject"); if (!select) return; const current = select.value; select.innerHTML = projectOptions(current); if (current) select.value = current; }
+function fillHomeProjects() { const select = $("homeProject"); if (!select) return; const current = select.value; select.innerHTML = projectOptions(current); if (current) select.value = current; fillHomeLinks(); }
+function fillHomeLinks() {
+  const select = $("homeLink");
+  if (!select) return;
+  const projectId = $("homeProject") && $("homeProject").value;
+  const current = select.value;
+  const links = (savedLinks || []).filter((item) => String(item.project_id) === String(projectId));
+  select.innerHTML = "<option value='' hidden></option>" + links.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join("");
+  if ([...select.options].some((item) => item.value === current)) select.value = current;
+}
 async function openHomeIssue(item) {
   document.querySelector('[data-page="stats"]').click();
   await runStat({ key: "project-" + item.project_id, name: item.project_name || "统计结果", project_id: item.project_id, time_window: "1h", time_from: "", time_to: "", container_name: item.container_name || "", realtime: 0 });
 }
+$("homeProject").onchange = () => fillHomeLinks();
 $("homeWindow").onchange = () => { const custom = $("homeWindow").value === "custom"; $("homeFrom").hidden = !custom; $("homeTo").hidden = !custom; };
 $("homeSearch").onsubmit = (event) => {
   event.preventDefault();
   const projectId = $("homeProject").value;
   const keyword = $("homeKeyword").value.trim();
+  const saved = (savedLinks || []).find((item) => String(item.id) === String($("homeLink").value));
   const field = (window.fieldCache || []).find((item) => item.kind === $("homeKind").value && item.enabled) || (window.fieldCache || []).find((item) => item.kind === $("homeKind").value);
   const timeWindow = $("homeWindow").value || "1h";
-  if (!projectId || !keyword) { $("homeSearchStatus").textContent = "请选择项目并输入查询值"; return; }
-  if (!field) { $("homeSearchStatus").textContent = "还没有这种查询条件"; return; }
+  if (!projectId || (!keyword && !saved)) { $("homeSearchStatus").textContent = "请选择项目，并输入查询值或选择日志链路"; return; }
+  if (keyword && !field) { $("homeSearchStatus").textContent = "还没有这种查询条件"; return; }
   if (timeWindow === "custom" && (!$("homeFrom").value || !$("homeTo").value)) { $("homeSearchStatus").textContent = "请选择开始和结束时间"; return; }
   $("homeSearchStatus").textContent = "";
   document.querySelector('[data-page="trace"]').click();
   $("traceWork").hidden = false;
   $("linkId").value = "";
-  $("linkName").value = "";
+  $("linkName").value = saved ? saved.name : "";
   $("projectSelect").value = projectId;
   $("searchWindow").value = timeWindow;
   $("customTime").hidden = timeWindow !== "custom";
   if (timeWindow === "custom") { $("searchForm").timeFrom.value = $("homeFrom").value; $("searchForm").timeTo.value = $("homeTo").value; }
   $("searchContainer").value = "";
   $("drillText").value = "";
-  fillConditions([{ fieldId: field.id, keyword }]);
+  if (keyword) fillConditions([{ fieldId: field.id, keyword }]);
+  else { let conditions = []; try { conditions = JSON.parse(saved.conditions_json || "[]"); } catch (error) { conditions = []; } fillConditions(conditions); }
   $("searchForm").requestSubmit();
 };
 async function loadHome() {
