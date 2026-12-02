@@ -45,6 +45,11 @@ body:not(.authed) .shell { display:none; }
 .filters [hidden] { display:none !important; }
 #auditTable td { max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .brief pre, .step .raw { white-space:pre-wrap; background:#f8fafc; border-radius:8px; padding:10px 12px; }
+.flow-line { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.flow-node { min-width:150px; max-width:240px; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:#fff; }
+.flow-node b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.flow-node.bad { border-color:#fecdca; background:#fff7f7; }
+.flow-arrow { color:#94a3b8; font-size:18px; }
 .step .raw { display:none; max-height:220px; overflow:auto; }
 .step.open .raw { display:block; }
 .step { display:grid; grid-template-columns:72px 1fr; gap:8px; padding:8px 0; border-bottom:1px solid var(--line); cursor:pointer; }
@@ -262,6 +267,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <div class="actions"><button class="primary" type="submit">查看</button><button class="ghost" id="saveLink" type="button">保存</button></div>
 <p class="meta" id="searchStatus"></p></form>
 <div class="card"><div class="filters"><input id="filterUri" placeholder="接口" hidden /><input id="filterService" placeholder="服务" hidden /><label hidden style="margin:0"><input id="filterFail" type="checkbox" style="width:auto" /> 只看失败</label><button class="ghost" id="exportTrace" type="button">导出文本</button></div>
+<div id="serviceFlow"></div>
 <div style="display:grid;grid-template-columns:280px 1fr;gap:12px"><div id="requestList" class="meta">查看一条链路后，这里列出请求。</div><div id="eventList"></div></div></div></div></section>
 <section class="page" id="page-stats"><div class="top"><h1>接口请求统计</h1><button class="primary" id="newStat" type="button">新增接口请求统计</button></div>
 <div class="card" id="projectStatList"></div>
@@ -474,7 +480,37 @@ function developerBrief(key, events) {
   return lines.join("\n");
 }
 function filteredRequests() { if (!current) return []; const uri = ($("filterUri").value || "").trim().toLowerCase(); const service = ($("filterService").value || "").trim().toLowerCase(); const onlyFail = $("filterFail").checked; return current.requests.filter((item) => { const events = requestEvents(item.request_key); if (onlyFail && !events.some(failed)) return false; if (service && !serviceNames(events).join(" ").toLowerCase().includes(service)) return false; if (uri && !events.some((event) => stepText(event).toLowerCase().includes(uri))) return false; return true; }); }
-function renderRequests() { const rows = filteredRequests(); $("requestList").innerHTML = rows.map((item) => { const events = requestEvents(item.request_key); const slow = slowestEvent(events); const failedCount = events.filter(failed).length; const meta = [serviceNames(events).length + " 个服务", events.length + " 步", slow ? "最慢 " + Math.round(durationMs(slow)) + " ms" : "", failedCount ? failedCount + " 步失败" : "无失败"].join(" · "); return `<div class="row" data-key="${encodeURIComponent(item.request_key)}"><b>${esc(chainTitle(item.request_key))}</b><br><span class="meta">${esc(meta)}</span></div>`; }).join("") || '<p class="meta">没有符合筛选的请求。</p>'; $("requestList").querySelectorAll(".row").forEach((row) => row.onclick = () => showRequest(decodeURIComponent(row.dataset.key))); if (rows[0]) showRequest(rows[0].request_key); else $("eventList").innerHTML = ""; }
+function renderRequests() { const rows = filteredRequests(); $("requestList").innerHTML = rows.map((item) => { const events = requestEvents(item.request_key); const slow = slowestEvent(events); const failedCount = events.filter(failed).length; const meta = [serviceNames(events).length + " 个服务", events.length + " 步", slow ? "最慢 " + Math.round(durationMs(slow)) + " ms" : "", failedCount ? failedCount + " 步失败" : "无失败"].join(" · "); return `<div class="row" data-key="${encodeURIComponent(item.request_key)}"><b>${esc(chainTitle(item.request_key))}</b><br><span class="meta">${esc(meta)}</span></div>`; }).join("") || '<p class="meta">没有符合筛选的请求。</p>'; $("requestList").querySelectorAll(".row").forEach((row) => row.onclick = () => showRequest(decodeURIComponent(row.dataset.key))); if (rows[0]) showRequest(rows[0].request_key); else { $("eventList").innerHTML = ""; $("serviceFlow").innerHTML = ""; } }
+function serviceNodes(events) {
+  const ordered = [...events].sort((a, b) => String(a.event_time || "").localeCompare(String(b.event_time || "")));
+  const nodes = [];
+  ordered.forEach((item) => {
+    const name = item.container_name || "未知服务";
+    const last = nodes[nodes.length - 1];
+    const ms = durationMs(item);
+    if (last && last.name === name) {
+      last.count += 1;
+      last.end = item.event_time || last.end;
+      if (failed(item)) last.fail += 1;
+      if (ms > last.max) last.max = ms;
+      return;
+    }
+    nodes.push({ name, time: item.event_time || "", end: item.event_time || "", count: 1, fail: failed(item) ? 1 : 0, max: ms });
+  });
+  return nodes;
+}
+function renderServiceFlow(events) {
+  const box = $("serviceFlow");
+  if (!box) return;
+  const nodes = serviceNodes(events);
+  if (!nodes.length) { box.innerHTML = ""; return; }
+  const line = nodes.map((item, index) => {
+    const time = fmt(item.time).slice(11);
+    const node = `<div class="flow-node${item.fail ? " bad" : ""}"><b title="${esc(item.name)}">${esc(item.name)}</b><span class="meta">${esc(time)} · ${item.count} 条${item.max ? " · " + Math.round(item.max) + " ms" : ""}${item.fail ? " · 失败" : ""}</span></div>`;
+    return (index ? `<span class="flow-arrow">→</span>` : "") + node;
+  }).join("");
+  box.innerHTML = `<h3>服务经过</h3><p class="meta">按日志出现时间连接${nodes.length < 2 ? "。这次只经过一个服务。" : "，不代表服务之间的调用关系。"}</p><div class="flow-line">${line}</div><div style="height:16px"></div>`;
+}
 function showRequest(key) {
   document.querySelectorAll("#requestList .row").forEach((row) => row.classList.toggle("active", row.dataset.key === key));
   const events = requestEvents(key);
@@ -486,6 +522,7 @@ function showRequest(key) {
   const repeatBlock = repeatRows ? `<h3>重复查询</h3><table><tr><th>时间</th><th>服务</th><th>接口</th><th>次数</th><th>最慢</th><th>失败</th></tr>${repeatRows}</table>` : "";
   $("eventList").innerHTML = `<div class="brief"><b>链路追踪步骤如下</b> <button class="ghost" id="copyBrief" type="button">复制</button><pre>${esc(brief)}</pre></div><h3>这次经过</h3><p class="meta">${esc(fmt(story.start))} 至 ${esc(fmt(story.end))}。点一行看对应日志。</p><table><tr><th>时间</th><th>服务</th><th>接口</th><th>次数</th><th>最慢</th><th>失败</th></tr>${mainRows}</table>${repeatBlock}<pre id="pickedLog" class="raw" style="display:none"></pre>`;
   $("copyBrief").onclick = async () => { try { await navigator.clipboard.writeText(brief); $("copyBrief").textContent = "已复制"; } catch (error) { $("copyBrief").textContent = "请手动复制上面的文字"; } };
+  renderServiceFlow(events);
   $("eventList").querySelectorAll("tr.journey").forEach((row) => row.onclick = () => {
     const box = $("pickedLog");
     box.style.display = "block";
@@ -891,8 +928,9 @@ function fillHomeLinks() {
   const projectId = $("homeProject") && $("homeProject").value;
   const current = select.value;
   const links = (savedLinks || []).filter((item) => String(item.project_id) === String(projectId));
-  select.innerHTML = "<option value='' hidden></option>" + links.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join("");
-  if ([...select.options].some((item) => item.value === current)) select.value = current;
+  select.innerHTML = (links.length ? "" : "<option value=''></option>") + links.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join("");
+  if (links.some((item) => String(item.id) === String(current))) select.value = current;
+  else if (links.length) select.value = String(links[0].id);
 }
 async function openHomeIssue(item) {
   document.querySelector('[data-page="stats"]').click();
