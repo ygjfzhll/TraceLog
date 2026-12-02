@@ -219,6 +219,10 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 #alertList .row-actions { display:flex; justify-content:flex-end; gap:6px; }
 #alertList .row-actions button { height:36px; padding:0 12px; background:#fff; color:#334155; border:1px solid #e6ebf2; border-radius:8px; cursor:pointer; }
 #alertList .row-actions button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+#alertList .row-actions button.danger { color:#b42318; border-color:#fecdca; }
+#alertList .hook { overflow:hidden; color:#334155; white-space:nowrap; text-overflow:ellipsis; }
+#alertForm { margin-bottom:14px; }
+#alertForm[hidden] { display:none !important; }
 </style>
 </head>
 <body>
@@ -339,7 +343,8 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <div class="actions"><button class="primary" id="dataSourceSubmit" type="submit">保存</button><button class="ghost" id="dataSourceTest" type="button">测试连接</button></div>
 </form>
 <p class="meta" id="dataSourceStatus"></p></section>
-<section class="page" id="page-alerts"><div class="top"><h1>告警接入</h1></div>
+<section class="page" id="page-alerts"><div class="top"><h1>告警接入</h1><button class="primary" id="newAlert" type="button">新增</button></div>
+<form class="card" id="alertForm" hidden><label>项目</label><select id="alertProject"></select><label>飞书webhook</label><input id="alertWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." /><p class="meta" id="alertFormHint"></p><div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" id="alertCancel" type="button">取消</button></div></form>
 <div class="card" id="alertList"></div>
 <p class="meta" id="alertStatus"></p></section>
 <section class="page" id="page-reports"><div class="top"><h1>日志报表</h1><button class="primary" id="reportNew" type="button">新建报表</button></div>
@@ -1589,28 +1594,66 @@ $("gpuWindow").onchange = () => { if (!$("gpuBody").hidden) loadGpu(); };
 $("gpuSource").onchange = () => { if (!$("gpuBody").hidden) loadGpu(); };
 
 
+let alertRows = [];
+function maskWebhook(url) {
+  const text = String(url || "");
+  if (!text) return "";
+  const keep = Math.ceil(text.length / 2);
+  return keep < text.length ? text.slice(0, keep) + "…" : text;
+}
+function openAlertForm(item) {
+  const adding = !item;
+  const choices = adding ? alertRows.filter((row) => !row.webhook) : [item];
+  if (adding && !choices.length) { $("alertStatus").textContent = "每个项目都已配置飞书 webhook"; return; }
+  $("alertForm").hidden = false;
+  $("alertProject").innerHTML = choices.map((row) => `<option value="${row.project_id}">${esc(row.name)}</option>`).join("");
+  $("alertProject").value = String((item || choices[0]).project_id);
+  $("alertProject").disabled = !adding;
+  $("alertWebhook").value = "";
+  $("alertWebhook").placeholder = item ? "不修改请留空" : "https://open.feishu.cn/open-apis/bot/v2/hook/...";
+  $("alertFormHint").textContent = item && item.webhook ? "当前地址：" + maskWebhook(item.webhook) : "";
+  $("alertStatus").textContent = "";
+}
 async function loadAlerts() {
   const box = $("alertList");
   box.innerHTML = "<p class='meta'>正在读取…</p>";
   try {
     const body = await api("/api/project-feishu/list", { method:"POST", body: new URLSearchParams() });
-    const rows = body.rows || [];
-    if (!rows.length) { box.innerHTML = "<p class='meta'>还没有项目。</p>"; return; }
-    box.innerHTML = "<div class='alert-row head'><span>项目</span><span>飞书</span><span></span></div>" + rows.map((item) => `<div class="alert-row" data-id="${item.project_id}"><b>${esc(item.name)}</b><input type="url" class="webhook" value="${esc(item.webhook || "")}" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." /><span class="row-actions"><button class="primary" data-act="save" type="button">保存</button></span></div>`).join("");
-    box.querySelectorAll("button").forEach((button) => button.onclick = () => saveAlert(button.closest(".alert-row").dataset.id, button.dataset.act));
+    alertRows = body.rows || [];
+    const rows = alertRows.filter((item) => item.webhook);
+    box.innerHTML = rows.length ? "<div class='alert-row head'><span>项目</span><span>飞书webhook</span><span></span></div>" + rows.map((item) => `<div class="alert-row" data-id="${item.project_id}"><b>${esc(item.name)}</b><span class="hook" title="${esc(maskWebhook(item.webhook))}">${esc(maskWebhook(item.webhook))}</span><span class="row-actions"><button data-act="edit" type="button">修改</button><button class="danger" data-act="delete" type="button">删除</button></span></div>`).join("") : "<p class='meta'>还没有飞书 webhook。</p>";
+    box.querySelectorAll("button").forEach((button) => button.onclick = () => actAlert(button.closest(".alert-row").dataset.id, button.dataset.act));
     $("alertStatus").textContent = "";
   } catch (error) { box.innerHTML = ""; $("alertStatus").textContent = error.message; }
 }
-async function saveAlert(id, act) {
-  const line = document.querySelector(`#alertList .alert-row[data-id="${id}"]`);
-  const body = new URLSearchParams({projectId: id, webhook: line.querySelector(".webhook").value.trim(), alert: "1"});
-  $("alertStatus").textContent = "正在保存…";
+async function actAlert(id, act) {
+  const item = alertRows.find((row) => String(row.project_id) === String(id));
+  if (!item) return;
+  if (act === "edit") { openAlertForm(item); return; }
+  if (!confirm("删除这个飞书 webhook？")) return;
+  $("alertStatus").textContent = "正在删除…";
   try {
-    await api("/api/project-feishu", { method:"POST", body });
-    $("alertStatus").textContent = "已保存";
+    await api("/api/project-feishu", { method:"POST", body: new URLSearchParams({projectId: id, alert: "1", remove: "1"}) });
+    $("alertForm").hidden = true;
+    $("alertStatus").textContent = "已删除";
     loadAlerts();
   } catch (error) { $("alertStatus").textContent = error.message; }
 }
+$("newAlert").onclick = () => openAlertForm(null);
+$("alertCancel").onclick = () => { $("alertForm").hidden = true; };
+$("alertForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const webhook = $("alertWebhook").value.trim();
+  const adding = !$("alertProject").disabled;
+  if (adding && !webhook) { $("alertStatus").textContent = "请填写飞书 webhook"; return; }
+  $("alertStatus").textContent = "正在保存…";
+  try {
+    await api("/api/project-feishu", { method:"POST", body: new URLSearchParams({projectId: $("alertProject").value, webhook, alert: "1"}) });
+    $("alertForm").hidden = true;
+    $("alertStatus").textContent = "已保存";
+    loadAlerts();
+  } catch (error) { $("alertStatus").textContent = error.message; }
+};
 
 fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } });
 </script></body></html>

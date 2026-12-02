@@ -1671,6 +1671,13 @@ def save_project_feishu(username, form):
                 enabled = int(current.get("enabled") or 0)
                 hour = int(current.get("send_hour") or 9)
                 minute = int(current.get("send_minute") or 0)
+                if (form.get("remove") or "") in ("1", "on", "true"):
+                    webhook = ""
+                    enabled = 0
+                elif not webhook:
+                    webhook = current.get("webhook") or ""
+                    if not webhook:
+                        raise ValueError("请填写飞书 webhook")
             else:
                 chosen = (form.get("webhook") or "").strip()
                 form_time_from = (form.get("timeFrom") or "")[:40]
