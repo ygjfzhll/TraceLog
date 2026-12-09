@@ -180,6 +180,25 @@ CREATE TABLE IF NOT EXISTS project_feishu (
   last_attempt DATETIME NULL
 );
 
+CREATE TABLE IF NOT EXISTS alert_reports (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  name VARCHAR(80) NOT NULL,
+  project_id BIGINT NOT NULL,
+  webhook VARCHAR(500) NOT NULL DEFAULT '',
+  enabled TINYINT NOT NULL DEFAULT 1,
+  send_hour TINYINT NOT NULL DEFAULT 9,
+  send_minute TINYINT NOT NULL DEFAULT 0,
+  time_window VARCHAR(16) NOT NULL DEFAULT '1h',
+  source_id BIGINT NOT NULL DEFAULT 0,
+  chart_kind VARCHAR(16) NOT NULL DEFAULT 'bar',
+  axis_x VARCHAR(80) NOT NULL DEFAULT '',
+  axis_y VARCHAR(80) NOT NULL DEFAULT '',
+  sql_text MEDIUMTEXT NULL,
+  created_by VARCHAR(80) NOT NULL DEFAULT '',
+  updated_at DATETIME NOT NULL,
+  KEY idx_alert_reports_project (project_id)
+);
+
 CREATE TABLE IF NOT EXISTS stats_tables (
   project_id BIGINT PRIMARY KEY,
   project_name VARCHAR(80) NOT NULL,

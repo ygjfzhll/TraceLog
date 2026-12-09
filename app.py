@@ -982,6 +982,7 @@ def report_columns(source_id, table):
 
 def report_query(source_id, sql):
     statement = read_only_sql(sql)
+    statement = re.sub(r"(?is)\blimit\s*(\d+)\s*$", r"LIMIT \1", statement)
     with connect() as conn:
         with conn.cursor() as cur:
             ensure_data_sources(cur)
@@ -1541,6 +1542,7 @@ def feishu_settings():
 
 def save_feishu_settings(form):
     webhook = (form.get("webhook") or "").strip()
+    source_id = (form.get("sourceId") or "").strip()
     enabled = 1 if (form.get("enabled") or "") in ("1", "on", "true") else 0
     raw = (form.get("time") or "09:00").strip()
     parts = raw.split(":")
@@ -1765,6 +1767,185 @@ def maybe_send_slow_report():
 
 
 
+
+def ensure_alert_reports(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS alert_reports (
+          id BIGINT PRIMARY KEY AUTO_INCREMENT,
+          name VARCHAR(80) NOT NULL,
+          project_id BIGINT NOT NULL,
+          webhook VARCHAR(500) NOT NULL DEFAULT '',
+          enabled TINYINT NOT NULL DEFAULT 1,
+          send_hour TINYINT NOT NULL DEFAULT 9,
+          send_minute TINYINT NOT NULL DEFAULT 0,
+          time_window VARCHAR(16) NOT NULL DEFAULT '1h',
+          source_id BIGINT NOT NULL DEFAULT 0,
+          chart_kind VARCHAR(16) NOT NULL DEFAULT 'bar',
+          axis_x VARCHAR(80) NOT NULL DEFAULT '',
+          axis_y VARCHAR(80) NOT NULL DEFAULT '',
+          sql_text MEDIUMTEXT NULL,
+          created_by VARCHAR(80) NOT NULL DEFAULT '',
+          updated_at DATETIME NOT NULL,
+          KEY idx_alert_reports_project (project_id)
+        )
+        """
+    )
+
+
+def alert_report_rows(username):
+    admin = bool(account_flags(username).get("is_admin"))
+    sql = """
+        SELECT r.id, r.name, r.project_id, p.name AS project_name, r.source_id, s.name AS source_name,
+               r.webhook, r.enabled, r.send_hour, r.send_minute, r.time_window,
+               r.chart_kind, r.axis_x, r.axis_y, r.sql_text, r.updated_at
+        FROM alert_reports r
+        LEFT JOIN projects p ON p.id=r.project_id
+        LEFT JOIN data_sources s ON s.id=r.source_id
+    """
+    args = ()
+    if not admin:
+        sql += " WHERE r.project_id IN (SELECT project_id FROM user_projects WHERE username=%s)"
+        args = (username,)
+    sql += " ORDER BY r.updated_at DESC, r.id DESC"
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_alert_reports(cur)
+            cur.execute("SHOW COLUMNS FROM alert_reports LIKE 'source_id'")
+            if not cur.fetchone():
+                cur.execute("ALTER TABLE alert_reports ADD COLUMN source_id BIGINT NOT NULL DEFAULT 0")
+            for column, definition in (
+                ("chart_kind", "VARCHAR(16) NOT NULL DEFAULT 'bar'"),
+                ("axis_x", "VARCHAR(80) NOT NULL DEFAULT ''"),
+                ("axis_y", "VARCHAR(80) NOT NULL DEFAULT ''"),
+                ("sql_text", "MEDIUMTEXT NULL"),
+            ):
+                cur.execute("SHOW COLUMNS FROM alert_reports LIKE %s", (column,))
+                if not cur.fetchone():
+                    cur.execute("ALTER TABLE alert_reports ADD COLUMN " + column + " " + definition)
+            cur.execute(sql, args)
+            rows = []
+            for row in cur.fetchall():
+                updated = row.get("updated_at")
+                rows.append({
+                    "id": row["id"],
+                    "name": row["name"],
+                    "project_id": row["project_id"],
+                    "project_name": row.get("project_name") or "",
+                    "source_id": int(row.get("source_id") or 0),
+                    "source_name": row.get("source_name") or "",
+                    "chart_kind": row.get("chart_kind") or "bar",
+                    "axis_x": row.get("axis_x") or "",
+                    "axis_y": row.get("axis_y") or "",
+                    "sql_text": row.get("sql_text") or "",
+                    "webhook": row.get("webhook") or "",
+                    "enabled": int(row.get("enabled") or 0),
+                    "send_time": "%02d:%02d" % (int(row.get("send_hour") or 9), int(row.get("send_minute") or 0)),
+                    "time_window": row.get("time_window") or "1h",
+                    "updated_at": updated.strftime("%Y-%m-%d %H:%M:%S") if updated else "",
+                })
+    return rows
+
+
+def save_alert_report(username, form):
+    name = (form.get("name") or "").strip()
+    project_id = (form.get("projectId") or "").strip()
+    webhook = (form.get("webhook") or "").strip()
+    source_id = (form.get("sourceId") or "").strip()
+    kind = (form.get("kind") or "bar").strip()
+    axis_x = (form.get("axisX") or "").strip()[:80]
+    axis_y = (form.get("axisY") or "").strip()[:80]
+    statement = read_only_sql(form.get("sql") or "") if (form.get("sql") or "").strip() else ""
+    report_id = (form.get("id") or "").strip()
+    enabled = 1 if (form.get("enabled") or "") in ("1", "on", "true") else 0
+    raw_time = (form.get("time") or "09:00").strip() or "09:00"
+    hour_text, minute_text = (raw_time.split(":") + ["0"])[:2]
+    if not name:
+        raise ValueError("请填写报表名称")
+    if len(name) > 80:
+        raise ValueError("名称不能超过 80 个字")
+    if not project_id.isdigit() or not can_use_project(username, project_id):
+        raise ValueError("没有这个项目的权限")
+    if not source_id.isdigit() or not can_query_source(username, source_id):
+        raise ValueError("请选择数据来源")
+    if kind not in ("bar", "line", "table"):
+        raise ValueError("图表类型不正确")
+    if statement and len(statement) > 20000:
+        raise ValueError("查询语句过长")
+    if not hour_text.isdigit() or not minute_text.isdigit():
+        raise ValueError("发送时间不正确")
+    hour, minute = int(hour_text), int(minute_text)
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError("发送时间不正确")
+    check_feishu_webhook(webhook)
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_alert_reports(cur)
+            ensure_project_feishu(cur)
+            cur.execute("SELECT project_id FROM project_feishu WHERE webhook=%s AND webhook<>''", (webhook,))
+            if not cur.fetchone():
+                raise ValueError("请选择告警接入中的飞书")
+            if report_id:
+                if not report_id.isdigit():
+                    raise ValueError("报表不存在")
+                cur.execute("SELECT project_id FROM alert_reports WHERE id=%s", (int(report_id),))
+                current = cur.fetchone()
+                if not current or not can_use_project(username, current["project_id"]):
+                    raise ValueError("报表不存在")
+                cur.execute(
+                    """
+                    UPDATE alert_reports
+                    SET name=%s, project_id=%s, source_id=%s, webhook=%s, enabled=%s, send_hour=%s, send_minute=%s,
+                        chart_kind=%s, axis_x=%s, axis_y=%s, sql_text=%s, updated_at=%s
+                    WHERE id=%s
+                    """,
+                    (name, int(project_id), int(source_id), webhook, enabled, hour, minute, kind, axis_x, axis_y, statement, datetime.now(), int(report_id)),
+                )
+                return int(report_id)
+            cur.execute(
+                """
+                INSERT INTO alert_reports
+                  (name, project_id, source_id, webhook, enabled, send_hour, send_minute, chart_kind, axis_x, axis_y, sql_text, created_by, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """,
+                (name, int(project_id), int(source_id), webhook, enabled, hour, minute, kind, axis_x, axis_y, statement, username, datetime.now()),
+            )
+            return cur.lastrowid
+
+
+def delete_alert_report(username, report_id):
+    if not str(report_id).isdigit():
+        raise ValueError("报表不存在")
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_alert_reports(cur)
+            cur.execute("SELECT project_id FROM alert_reports WHERE id=%s", (int(report_id),))
+            row = cur.fetchone()
+            if not row or not can_use_project(username, row["project_id"]):
+                raise ValueError("报表不存在")
+            cur.execute("DELETE FROM alert_reports WHERE id=%s", (int(report_id),))
+
+
+def handle_alert_reports(self, action):
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    try:
+        if action == "list":
+            self._json(200, {"rows": alert_report_rows(user)})
+        elif action == "delete":
+            delete_alert_report(user, form.get("id") or "")
+            self._json(200, {"ok": True})
+        else:
+            report_id = save_alert_report(user, form)
+            self._json(200, {"ok": True, "id": report_id})
+    except ValueError as exc:
+        self._json(400, {"error": str(exc)})
+    except Exception as exc:
+        self._json(400, {"error": str(exc)[:180]})
+
+
 def handle_project_feishu(self, action):
     form = read_form(self)
     user = self._user()
@@ -1894,6 +2075,12 @@ def Handler_do_POST(self):
         return handle_project_feishu(self, "list")
     if path == "/api/project-feishu":
         return handle_project_feishu(self, "save")
+    if path == "/api/alert-reports/list":
+        return handle_alert_reports(self, "list")
+    if path == "/api/alert-reports/delete":
+        return handle_alert_reports(self, "delete")
+    if path == "/api/alert-reports":
+        return handle_alert_reports(self, "save")
     return _orig_do_post(self)
 
 
@@ -1956,6 +2143,9 @@ _AUDIT_ACTIONS = {
     ("POST", "/api/feishu-report/get"): "查看飞书设置",
     ("POST", "/api/project-feishu"): "保存项目飞书设置",
     ("POST", "/api/project-feishu/list"): "查看项目飞书设置",
+    ("POST", "/api/alert-reports"): "保存告警报表",
+    ("POST", "/api/alert-reports/delete"): "删除告警报表",
+    ("POST", "/api/alert-reports/list"): "查看告警报表",
     ("POST", "/api/hosts"): "查看主机",
     ("POST", "/api/new-api-stats"): "查询新增接口",
     ("GET", "/api/home"): "查看首页",

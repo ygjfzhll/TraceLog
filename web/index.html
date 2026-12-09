@@ -224,6 +224,13 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 #alertList .row-actions { display:flex; justify-content:flex-end; gap:6px; }
 #alertList .row-actions button { height:36px; padding:0 12px; background:#fff; color:#334155; border:1px solid #e6ebf2; border-radius:8px; cursor:pointer; }
 #alertList .row-actions button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+#alertReportTable { max-width:100%; }
+#alertReportTable table { width:100%; table-layout:fixed; }
+#alertReportTable td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:top; }
+#alertReportTable th { overflow:visible; white-space:normal; vertical-align:bottom; }
+#alertReportTable th div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#alertReportTable th select { display:block; width:100%; max-width:100%; height:30px; margin:6px 0 0; padding:0 6px; font-size:12px; background:#fff; }
+#alertReportTable td.long { white-space:normal; word-break:break-all; line-height:1.45; max-height:4.4em; }
 #alertList .row-actions button.danger { color:#b42318; border-color:#fecdca; }
 #alertList .hook { overflow:hidden; color:#334155; white-space:nowrap; text-overflow:ellipsis; }
 #alertForm { margin-bottom:14px; }
@@ -240,6 +247,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <button type="button" data-page="reports" data-report="1">日志报表</button>
 <button type="button" data-page="datasources" data-data="1">数据接入</button>
 <button type="button" data-page="alerts">告警接入</button>
+<button type="button" data-page="alert-reports">告警报表</button>
 <button type="button" data-page="projects">项目管理</button>
 <button type="button" data-page="sources" data-admin="1">日志接入</button>
 <button type="button" data-page="fields" data-admin="1">查询条件</button>
@@ -353,6 +361,26 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <form class="card" id="alertForm" hidden><label>项目</label><select id="alertProject"></select><label>飞书webhook</label><input id="alertWebhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." /><p class="meta" id="alertFormHint"></p><div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" id="alertCancel" type="button">取消</button></div></form>
 <div class="card" id="alertList"></div>
 <p class="meta" id="alertStatus"></p></section>
+<section class="page" id="page-alert-reports"><div class="top"><h1>告警报表</h1><button class="primary" id="newAlertReport" type="button">新增告警报表</button></div>
+<div class="card" id="alertReportList"></div>
+<form class="card" id="alertReportForm" hidden style="margin-top:14px">
+<input type="hidden" id="alertReportId" />
+<div class="fields">
+<div class="span-2"><label>名称</label><input id="alertReportName" placeholder="例如：剧梦项目慢接口日报" /></div>
+<div><label>项目</label><select id="alertReportProject"></select></div>
+<div><label>数据来源</label><select id="alertReportSource"></select></div>
+<div><label>飞书webhook</label><select id="alertReportWebhook"></select></div>
+<div><label>发送时间</label><input id="alertReportTime" type="time" value="09:00" /></div>
+<div><label>图表</label><select id="alertReportKind"><option value="bar">柱状图</option><option value="line">折线图</option><option value="table">仅表格</option></select></div>
+<div class="span-2 report-axes"><div><label>横轴</label><select id="alertReportX"><option value="">自动</option></select></div><div><label>纵轴</label><select id="alertReportY"><option value="">自动</option></select></div></div>
+<div class="span-2"><label>查询语句</label><textarea id="alertReportSql" rows="4" placeholder="SELECT * FROM table_name LIMIT 100"></textarea></div>
+</div>
+<label style="margin-top:8px"><input id="alertReportEnabled" type="checkbox" style="width:auto" /> 启用定时发送</label>
+<div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" id="alertReportDraw" type="button">绘制</button><button class="ghost" id="alertReportCancel" type="button">取消</button></div>
+</form>
+<div class="actions" style="margin:0 0 8px;justify-content:space-between"><p class="meta" id="alertReportStatus"></p><button class="ghost" id="alertReportExport" type="button" hidden>导出 HTML</button></div>
+<div class="card" id="alertReportChart" style="margin-top:14px" hidden></div>
+<div class="card" id="alertReportTable" style="margin-top:14px;overflow:auto" hidden></div></section>
 <section class="page" id="page-reports"><div class="top"><h1>日志报表</h1><button class="primary" id="reportNew" type="button">新建报表</button></div>
 <div class="card" id="gpuBoard" style="margin-bottom:14px"><div class="top"><h2>GPU机器性能分析</h2><div class="gpu-tools"><select id="gpuSource"></select><select id="gpuWindow" class="window"><option value="1h">最近 1 小时</option><option value="6h">最近 6 小时</option><option value="24h" selected>最近 24 小时</option><option value="today">今天</option><option value="7d">最近 7 天</option><option value="30d">最近一月</option></select><button class="primary" id="gpuLoad" type="button">查看</button><button class="ghost" id="gpuFold" type="button">收起</button></div></div>
 <div id="gpuBody" hidden><p class="meta" id="gpuStatus"></p>
@@ -398,7 +426,7 @@ async function api(url, options) {
 }
 function esc(value) { return String(value ?? "").replace(/[&<>"]/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])); }
 function fmt(value) { return value ? String(value).replace("T"," ").slice(0,19) : ""; }
-document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); }; });
+document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); try { localStorage.setItem("tracelog-page", button.dataset.page); } catch (error) {} if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "alert-reports") loadAlertReports(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); }; });
 $("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("logout").onclick = async () => { await fetch("/api/logout", { method:"POST" }); location.reload(); };
@@ -742,7 +770,7 @@ $("newStat").onclick = () => {
 };
 
 
-async function loadSources() { const body = await api("/api/sources"); window.sourceCache = body.sources || []; $("sourceChecks").innerHTML = window.sourceCache.map((item) => `<label><input type="checkbox" name="sourceIds" value="${item.id}" style="width:auto" />${esc(item.name)}</label>`).join(""); $("sourceTable").innerHTML = "<tr><th>名称</th><th>地址</th><th>Account ID</th><th>Project ID</th><th></th></tr>" + window.sourceCache.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.base_url)}</td><td>${esc(item.account_id ?? "")}</td><td>${esc(item.project_id ?? "")}</td><td class="row-actions"><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button data-act="save" data-id="${item.id}" type="button">保存</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join(""); $("sourceTable").querySelectorAll("button").forEach((button) => button.onclick = () => actSource(button.dataset.id, button.dataset.act)); }
+async function loadSources() { const body = await api("/api/sources"); window.sourceCache = body.sources || []; $("sourceChecks").innerHTML = window.sourceCache.map((item) => `<label><input type="checkbox" name="sourceIds" value="${item.id}" style="width:auto" />${esc(item.name)}</label>`).join(""); $("sourceTable").innerHTML = "<tr><th>名称</th><th>地址</th><th>Account ID</th><th>Project ID</th><th></th></tr>" + window.sourceCache.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.base_url)}</td><td>${esc(item.account_id ?? "")}</td><td>${esc(item.project_id ?? "")}</td><td class="row-actions"><button data-act="view" data-id="${item.id}" type="button">查看</button><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button data-act="save" data-id="${item.id}" type="button">保存</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join(""); $("sourceTable").querySelectorAll("button").forEach((button) => button.onclick = () => actSource(button.dataset.id, button.dataset.act)); }
 function showSourceForm(item) {
   const form = $("sourceForm");
   form.hidden = false;
@@ -984,7 +1012,7 @@ async function loadHome() {
     $("homeReports").querySelectorAll("button").forEach((button) => button.onclick = async () => { document.querySelector('[data-page="reports"]').click(); await loadSavedReports(); actSavedReport(button.dataset.id, "view"); });
   } catch (error) { $("homeReports").innerHTML = "<p class='meta'>" + esc(error.message) + "</p>"; }
 }
-async function enter(name, isAdmin, canCreate, canData, canReport) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); }
+async function enter(name, isAdmin, canCreate, canData, canReport) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); let savedPage = "home"; try { savedPage = localStorage.getItem("tracelog-page") || "home"; } catch (error) {} const savedButton = document.querySelector('.nav button[data-page="' + savedPage + '"]'); if (savedButton && !savedButton.hidden && savedPage !== "home") savedButton.click(); }
 let dataSources = [];
 
 function fillSourceSelect(select, selected) {
@@ -1001,6 +1029,7 @@ async function loadDataSources(scope) {
   }
   fillSourceSelect($("reportSource"), $("reportSource") && $("reportSource").value);
   fillSourceSelect($("gpuSource"), $("gpuSource") && $("gpuSource").value);
+  fillSourceSelect($("alertReportSource"), $("alertReportSource") && $("alertReportSource").value);
 }
 function dataSourceFormValues() {
   const form = $("dataSourceForm");
@@ -1691,6 +1720,173 @@ $("alertForm").onsubmit = async (event) => {
     $("alertStatus").textContent = "已保存";
     loadAlerts();
   } catch (error) { $("alertStatus").textContent = error.message; }
+};
+
+
+let alertReportRows = [];
+function alertWindowText(value) { return {"15m":"最近 15 分钟","1h":"最近 1 小时","6h":"最近 6 小时"}[value] || "最近 1 小时"; }
+function fillAlertReportProjects(selected) {
+  const projects = (window.projectCache || []);
+  $("alertReportProject").innerHTML = projects.map((item) => `<option value="${item.id}">${esc(item.name)}</option>`).join("");
+  if (selected) $("alertReportProject").value = String(selected);
+}
+function fillAlertReportHooks(selected) {
+  const hooks = (alertRows || []).filter((item) => item.webhook);
+  $("alertReportWebhook").innerHTML = hooks.length ? hooks.map((item) => `<option value="${item.project_id}">${esc(item.name)}</option>`).join("") : "<option value=''>请先在告警接入中配置</option>";
+  const matched = hooks.find((item) => item.webhook === selected) || hooks.find((item) => String(item.project_id) === String($("alertReportProject").value));
+  if (matched) $("alertReportWebhook").value = String(matched.project_id);
+}
+async function openAlertReport(item) {
+  if (!(alertRows || []).some((row) => row.webhook)) { $("alertReportStatus").textContent = "请先在告警接入中配置飞书 webhook"; return; }
+  try { await loadDataSources(); } catch (error) { $("alertReportStatus").textContent = error.message; return; }
+  $("alertReportForm").hidden = false;
+  $("alertReportId").value = item ? item.id : "";
+  $("alertReportName").value = item ? item.name : "";
+  fillAlertReportProjects(item && item.project_id);
+  fillAlertReportHooks(item && item.webhook);
+  fillSourceSelect($("alertReportSource"), item && item.source_id);
+  $("alertReportTime").value = item && item.send_time ? item.send_time : "09:00";
+  $("alertReportKind").value = item && item.chart_kind ? item.chart_kind : "bar";
+  $("alertReportSql").value = item && item.sql_text ? item.sql_text : "";
+  reportOptions($("alertReportX"), [], item && item.axis_x || "");
+  reportOptions($("alertReportY"), [], item && item.axis_y || "");
+  $("alertReportEnabled").checked = item ? !!item.enabled : true;
+  $("alertReportStatus").textContent = "";
+}
+async function loadAlertReports() {
+  const box = $("alertReportList");
+  box.innerHTML = "<p class='meta'>正在读取…</p>";
+  try {
+    if (!alertRows.length) { const hooks = await api("/api/project-feishu/list", { method:"POST", body: new URLSearchParams() }); alertRows = hooks.rows || []; }
+    const body = await api("/api/alert-reports/list", { method:"POST", body: new URLSearchParams() });
+    alertReportRows = body.rows || [];
+    box.innerHTML = alertReportRows.length ? "<table><tr><th>名称</th><th>项目</th><th>数据来源</th><th>图表</th><th></th></tr>" + alertReportRows.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.project_name || "")}</td><td>${esc(item.source_name || "")}</td><td>${reportKindText(item.chart_kind)}</td><td class="row-actions"><button data-act="run" data-id="${item.id}" type="button">执行</button><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("") + "</table>" : "<p class='meta'>还没有告警报表。</p>";
+    box.querySelectorAll("button").forEach((button) => button.onclick = () => actAlertReport(button.dataset.id, button.dataset.act));
+    $("alertReportStatus").textContent = "";
+  } catch (error) { box.innerHTML = ""; $("alertReportStatus").textContent = error.message; }
+}
+async function actAlertReport(id, act) {
+  const item = alertReportRows.find((row) => String(row.id) === String(id));
+  if (!item) return;
+  if (act === "run" || act === "view") { viewAlertReport(item); return; }
+  if (act === "edit") { openAlertReport(item); return; }
+  if (!confirm("删除这个告警报表？")) return;
+  try {
+    await api("/api/alert-reports/delete", { method:"POST", body: new URLSearchParams({id}) });
+    $("alertReportForm").hidden = true;
+    $("alertReportStatus").textContent = "已删除";
+    loadAlertReports();
+  } catch (error) { $("alertReportStatus").textContent = error.message; }
+}
+$("newAlertReport").onclick = () => openAlertReport(null);
+
+function alertReportBody() {
+  return {
+    id: $("alertReportId").value,
+    name: $("alertReportName").value.trim(),
+    projectId: $("alertReportProject").value,
+    sourceId: $("alertReportSource").value,
+    time: $("alertReportTime").value || "09:00",
+    kind: $("alertReportKind").value,
+    axisX: $("alertReportX").value,
+    axisY: $("alertReportY").value,
+    sql: $("alertReportSql").value.trim(),
+    enabled: $("alertReportEnabled").checked ? "1" : ""
+  };
+}
+function drawAlertReport(kind, points) {
+  const box = $("alertReportChart");
+  if (kind === "table" || !points.length) { box.innerHTML = ""; box.hidden = true; return; }
+  box.hidden = false;
+  const max = Math.max(...points.map((item) => item.value), 1);
+  if (kind === "line") {
+    const width = 640, height = 220, pad = 24;
+    const step = points.length > 1 ? (width - pad * 2) / (points.length - 1) : 0;
+    const coords = points.map((item, index) => [pad + step * index, height - pad - (item.value / max) * (height - pad * 2)]);
+    box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" class="report-line"><polyline points="${coords.map((item) => item.join(",")).join(" ")}" /></svg><div class="report-labels">${points.map((item) => `<span title="${esc(item.label)}">${esc(item.label)}</span>`).join("")}</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="bars">${points.map((item) => `<div class="bar-row"><span title="${esc(item.label)}">${esc(item.label)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, item.value / max * 100)}%"></div></div><b>${esc(item.value)}</b></div>`).join("")}</div>`;
+}
+let alertReportColumns = [], alertReportRowsData = [], alertReportKind = "table", alertReportX = "", alertReportY = "", alertReportFilters = {};
+function alertLongName(name) { return String(name || "").toLowerCase() === "message"; }
+function alertFilterValues(name) {
+  return [...new Set(alertReportRowsData.map((row) => String(row[name] ?? "")).filter((value) => value !== ""))].sort((a, b) => a.localeCompare(b, "zh"));
+}
+function filteredAlertRows() {
+  return alertReportRowsData.filter((row) => Object.entries(alertReportFilters).every(([name, value]) => !value || String(row[name] ?? "") === value));
+}
+function renderAlertReportTable() {
+  const table = $("alertReportTable");
+  const columns = alertReportColumns;
+  const shown = filteredAlertRows();
+  table.hidden = !columns.length;
+  const weights = columns.map((name) => alertLongName(name) ? 3 : 1);
+  const weightTotal = weights.reduce((sum, item) => sum + item, 0) || 1;
+  const colgroup = "<colgroup>" + weights.map((item) => `<col style="width:${(item / weightTotal * 100).toFixed(2)}%">`).join("") + "</colgroup>";
+  const head = columns.map((name) => {
+    if (alertLongName(name)) return `<th title="${esc(name)}">${esc(name)}</th>`;
+    const options = alertFilterValues(name).map((value) => `<option value="${esc(value)}"${alertReportFilters[name] === value ? " selected" : ""}>${esc(value)}</option>`).join("");
+    return `<th><div title="${esc(name)}">${esc(name)}</div><select data-col="${esc(name)}"><option value="">全部</option>${options}</select></th>`;
+  }).join("");
+  const body = shown.map((row) => "<tr>" + columns.map((name) => { const value = row[name] ?? ""; return `<td class="${alertLongName(name) ? "long" : ""}" title="${esc(value)}">${esc(value)}</td>`; }).join("") + "</tr>").join("");
+  table.innerHTML = columns.length ? "<table>" + colgroup + "<tr>" + head + "</tr>" + body + "</table>" : "";
+  table.querySelectorAll("select").forEach((select) => select.onchange = () => { alertReportFilters[select.dataset.col] = select.value; renderAlertReportTable(); });
+  drawAlertReport(alertReportKind, reportPoints(columns, shown, alertReportX, alertReportY));
+  $("alertReportStatus").textContent = "共 " + shown.length + " 行";
+  $("alertReportExport").hidden = !shown.length;
+}
+function exportAlertReport() {
+  const columns = alertReportColumns;
+  const rows = filteredAlertRows();
+  if (!columns.length || !rows.length) return;
+  const head = columns.map((name) => "<th>" + esc(name) + "</th>").join("");
+  const body = rows.map((row) => "<tr>" + columns.map((name) => "<td>" + esc(row[name] ?? "") + "</td>").join("") + "</tr>").join("");
+  const html = "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>告警报表</title><style>body{margin:24px;font:14px/1.5 'Segoe UI',sans-serif;color:#1c2430}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:top}th{color:#64748b}td{word-break:break-word}</style></head><body><h1>告警报表</h1><p>共 " + rows.length + " 行</p><table><tr>" + head + "</tr>" + body + "</table></body></html>";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob(["\ufeff" + html], {type:"text/html;charset=utf-8"}));
+  link.download = "告警报表.html";
+  link.click();
+}
+function showAlertReportResult(result, kind, xName, yName) {
+  alertReportColumns = result.columns || [];
+  alertReportRowsData = result.rows || [];
+  alertReportKind = kind;
+  alertReportX = xName || alertReportColumns[0] || "";
+  alertReportY = yName || alertReportColumns[1] || "";
+  alertReportFilters = {};
+  reportOptions($("alertReportX"), alertReportColumns, alertReportX);
+  reportOptions($("alertReportY"), alertReportColumns, alertReportY);
+  renderAlertReportTable();
+}
+async function runAlertReport(item) {
+  const sourceId = item ? item.source_id : $("alertReportSource").value;
+  const sql = item ? item.sql_text : $("alertReportSql").value.trim();
+  const kind = item ? (item.chart_kind || "bar") : $("alertReportKind").value;
+  const result = await api("/api/reports/query", { method:"POST", body: new URLSearchParams({sourceId, sql}) });
+  showAlertReportResult(result, kind, item && item.axis_x, item && item.axis_y);
+}
+async function viewAlertReport(item) {
+  $("alertReportStatus").textContent = "正在绘制…";
+  try { await runAlertReport(item); } catch (error) { $("alertReportStatus").textContent = error.message; }
+}
+$("alertReportCancel").onclick = () => { $("alertReportForm").hidden = true; };
+$("alertReportExport").onclick = exportAlertReport;
+$("alertReportDraw").onclick = async () => { $("alertReportStatus").textContent = "正在绘制…"; try { await runAlertReport(null); } catch (error) { $("alertReportStatus").textContent = error.message; } };
+$("alertReportProject").onchange = () => fillAlertReportHooks("");
+$("alertReportForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const hook = (alertRows || []).find((item) => String(item.project_id) === String($("alertReportWebhook").value));
+  if (!hook || !hook.webhook) { $("alertReportStatus").textContent = "请选择飞书 webhook"; return; }
+  $("alertReportStatus").textContent = "正在保存…";
+  try {
+    const values = alertReportBody();
+    values.webhook = hook.webhook;
+    await api("/api/alert-reports", { method:"POST", body: new URLSearchParams(values) });
+    $("alertReportForm").hidden = true;
+    $("alertReportStatus").textContent = "已保存";
+    loadAlertReports();
+  } catch (error) { $("alertReportStatus").textContent = error.message; }
 };
 
 fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } });
