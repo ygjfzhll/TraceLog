@@ -2091,7 +2091,16 @@ _orig_read_form = read_form
 
 
 def read_form(handler):
-    form = _orig_read_form(handler)
+    from urllib.parse import parse_qs
+    length = int(handler.headers.get("Content-Length") or 0)
+    raw = handler.rfile.read(length).decode("utf-8") if length else ""
+    parsed = parse_qs(raw, keep_blank_values=True)
+    form = {}
+    for key, values in parsed.items():
+        if key in ("sourceIds", "projectIds", "dataSourceIds"):
+            form[key] = ",".join(item for item in values if item)
+        else:
+            form[key] = values[0] if values else ""
     handler._audit_form = form
     return form
 
@@ -2500,15 +2509,6 @@ def api_stats(sources, deploy_mode, namespaces, containers, window, time_from=""
     return sorted(merged.values(), key=lambda item: item["hits"], reverse=True)[:1000]
 
 
-if __name__ == "__main__":
-    init_db()
-    import summary
-    summary.start()
-    host = CFG["server"].get("host") or "0.0.0.0"
-    port = int(CFG["server"].get("port") or 8789)
-    print("TraceLog 监听 http://%s:%s" % (host, port))
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
-
 _orig_do_get = Handler.do_GET
 
 
@@ -2531,3 +2531,13 @@ def Handler_do_GET(self):
 
 
 Handler.do_GET = Handler_do_GET
+
+if __name__ == "__main__":
+    init_db()
+    import summary
+    summary.start()
+    host = CFG["server"].get("host") or "0.0.0.0"
+    port = int(CFG["server"].get("port") or 8789)
+    print("TraceLog 监听 http://%s:%s" % (host, port))
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
+
