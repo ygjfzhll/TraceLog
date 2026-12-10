@@ -1836,16 +1836,19 @@ function renderAlertReportTable() {
   $("alertReportStatus").textContent = "共 " + shown.length + " 行";
   $("alertReportExport").hidden = !shown.length;
 }
+let currentAlertReport = null;
 function exportAlertReport() {
   const columns = alertReportColumns;
   const rows = filteredAlertRows();
   if (!columns.length || !rows.length) return;
   const head = columns.map((name) => "<th>" + esc(name) + "</th>").join("");
   const body = rows.map((row) => "<tr>" + columns.map((name) => "<td>" + esc(row[name] ?? "") + "</td>").join("") + "</tr>").join("");
-  const html = "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>告警报表</title><style>body{margin:24px;font:14px/1.5 'Segoe UI',sans-serif;color:#1c2430}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:top}th{color:#64748b}td{word-break:break-word}</style></head><body><h1>告警报表</h1><p>共 " + rows.length + " 行</p><table><tr>" + head + "</tr>" + body + "</table></body></html>";
+  const projectName = (currentAlertReport && currentAlertReport.project_name) || "";
+  const title = (projectName ? projectName + "告警报表" : "告警报表");
+  const html = "<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>" + esc(title) + "</title><style>body{margin:24px;font:14px/1.5 'Segoe UI',sans-serif;color:#1c2430}table{width:100%;border-collapse:collapse}th,td{padding:8px;border-bottom:1px solid #e8edf3;text-align:left;vertical-align:top}th{color:#64748b}td{word-break:break-word}</style></head><body><h1>" + esc(title) + "</h1><p>共 " + rows.length + " 行</p><table><tr>" + head + "</tr>" + body + "</table></body></html>";
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob(["\ufeff" + html], {type:"text/html;charset=utf-8"}));
-  link.download = "告警报表.html";
+  link.download = title + ".html";
   link.click();
 }
 function showAlertReportResult(result, kind, xName, yName) {
@@ -1860,6 +1863,7 @@ function showAlertReportResult(result, kind, xName, yName) {
   renderAlertReportTable();
 }
 async function runAlertReport(item) {
+  currentAlertReport = item || alertReportRows.find((row) => String(row.id) === String($("alertReportId").value)) || null;
   const sourceId = item ? item.source_id : $("alertReportSource").value;
   const sql = item ? item.sql_text : $("alertReportSql").value.trim();
   const kind = item ? (item.chart_kind || "bar") : $("alertReportKind").value;
