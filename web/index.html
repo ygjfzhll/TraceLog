@@ -224,6 +224,12 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 #alertList .row-actions { display:flex; justify-content:flex-end; gap:6px; }
 #alertList .row-actions button { height:36px; padding:0 12px; background:#fff; color:#334155; border:1px solid #e6ebf2; border-radius:8px; cursor:pointer; }
 #alertList .row-actions button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+#alertReportList th:nth-child(3), #alertReportList td:nth-child(3) { width:220px; min-width:220px; text-align:left; white-space:nowrap; }
+#alertReportList .alert-window { width:200px; min-width:200px; height:34px; margin:0; padding:0 28px 0 10px; }
+#alertReportList .time { display:block; width:168px; height:32px; margin:6px 0 0; }
+#alertReportList .time[hidden] { display:none !important; }
+#alertReportList .row-actions { white-space:nowrap; text-align:right; }
+#alertReportList td:last-child, #alertReportList th:last-child { text-align:right; }
 #alertReportTable { max-width:100%; }
 #alertReportTable table { width:100%; table-layout:fixed; }
 #alertReportTable td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:top; }
@@ -1760,8 +1766,9 @@ async function loadAlertReports() {
     if (!alertRows.length) { const hooks = await api("/api/project-feishu/list", { method:"POST", body: new URLSearchParams() }); alertRows = hooks.rows || []; }
     const body = await api("/api/alert-reports/list", { method:"POST", body: new URLSearchParams() });
     alertReportRows = body.rows || [];
-    box.innerHTML = alertReportRows.length ? "<table><tr><th>名称</th><th>项目</th><th>数据来源</th><th>图表</th><th></th></tr>" + alertReportRows.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.project_name || "")}</td><td>${esc(item.source_name || "")}</td><td>${reportKindText(item.chart_kind)}</td><td class="row-actions"><button data-act="run" data-id="${item.id}" type="button">执行</button><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("") + "</table>" : "<p class='meta'>还没有告警报表。</p>";
+    box.innerHTML = alertReportRows.length ? "<table><tr><th>名称</th><th>项目</th><th>时间</th><th>数据来源</th><th>图表</th><th></th></tr>" + alertReportRows.map((item) => `<tr data-id="${item.id}"><td>${esc(item.name)}</td><td>${esc(item.project_name || "")}</td><td><select class="alert-window"><option value="30m">最近半小时</option><option value="3h">最近 3 小时</option><option value="6h">最近 6 小时</option><option value="1d">最近一天</option><option value="7d">最近 7 天</option><option value="custom">自定义时间</option></select><input class="alert-from time" type="datetime-local" hidden /><input class="alert-to time" type="datetime-local" hidden /></td><td>${esc(item.source_name || "")}</td><td>${reportKindText(item.chart_kind)}</td><td class="row-actions"><button data-act="run" data-id="${item.id}" type="button">执行</button><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("") + "</table>" : "<p class='meta'>还没有告警报表。</p>";
     box.querySelectorAll("button").forEach((button) => button.onclick = () => actAlertReport(button.dataset.id, button.dataset.act));
+    box.querySelectorAll(".alert-window").forEach((select) => select.onchange = () => { const line = select.closest("tr"); const custom = select.value === "custom"; line.querySelector(".alert-from").hidden = !custom; line.querySelector(".alert-to").hidden = !custom; });
     $("alertReportStatus").textContent = "";
   } catch (error) { box.innerHTML = ""; $("alertReportStatus").textContent = error.message; }
 }
@@ -1862,11 +1869,28 @@ function showAlertReportResult(result, kind, xName, yName) {
   reportOptions($("alertReportY"), alertReportColumns, alertReportY);
   renderAlertReportTable();
 }
+function alertTimeSql(sql, windowValue, fromValue, toValue) {
+  const spans = { "30m": "30 MINUTE", "3h": "3 HOUR", "6h": "6 HOUR", "1d": "1 DAY", "7d": "7 DAY" };
+  let clause = "";
+  if (windowValue === "custom") {
+    if (!fromValue || !toValue) throw new Error("请选择开始和结束时间");
+    clause = "created_at >= '" + fromValue.replace("T", " ") + ":00' AND created_at <= '" + toValue.replace("T", " ") + ":00'";
+  } else clause = "created_at >= NOW() - INTERVAL " + spans[windowValue];
+  const clean = String(sql || "").trim().replace(/;+\s*$/, "");
+  const limit = clean.match(/\blimit\s*\d+\s*$/i);
+  const body = limit ? clean.slice(0, limit.index).trim() : clean;
+  const where = /\bwhere\b/i.test(body) ? " AND " : " WHERE ";
+  return body + where + clause + (limit ? " " + limit[0] : "");
+}
 async function runAlertReport(item) {
   currentAlertReport = item || alertReportRows.find((row) => String(row.id) === String($("alertReportId").value)) || null;
   const sourceId = item ? item.source_id : $("alertReportSource").value;
-  const sql = item ? item.sql_text : $("alertReportSql").value.trim();
+  let sql = item ? item.sql_text : $("alertReportSql").value.trim();
   const kind = item ? (item.chart_kind || "bar") : $("alertReportKind").value;
+  if (item) {
+    const line = document.querySelector("#alertReportList tr[data-id='" + item.id + "']");
+    sql = alertTimeSql(sql, line.querySelector(".alert-window").value, line.querySelector(".alert-from").value, line.querySelector(".alert-to").value);
+  }
   const result = await api("/api/reports/query", { method:"POST", body: new URLSearchParams({sourceId, sql}) });
   showAlertReportResult(result, kind, item && item.axis_x, item && item.axis_y);
 }
