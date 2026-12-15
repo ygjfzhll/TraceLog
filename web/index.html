@@ -354,6 +354,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <form class="card" id="dataSourceForm" hidden style="margin-top:14px"><div class="top"><h2 id="dataSourceTitle">新建数据接入</h2><button class="ghost" id="dataSourceClose" type="button">收起</button></div><input type="hidden" id="dataSourceId" />
 <div class="fields">
 <div><label>名称</label><input name="name" required /></div>
+<div><label>类型</label><select name="dbType" id="dataSourceType"><option value="mysql">MySQL</option><option value="postgresql">PostgreSQL</option></select></div>
 <div><label>主机</label><input name="host" placeholder="127.0.0.1" required /></div>
 <div><label>端口</label><input name="port" value="3306" required /></div>
 <div><label>用户名</label><input name="username" required /></div>
@@ -1030,7 +1031,7 @@ async function loadDataSources(scope) {
   dataSources = body.sources || [];
   const table = $("dataSourceTable");
   if (table) {
-    table.innerHTML = "<tr><th>名称</th><th>主机</th><th>数据库</th><th></th></tr>" + dataSources.map((item) => `<tr><td>${esc(item.name)}</td><td>${esc(item.host)}:${esc(item.port)}</td><td>${esc(item.database_name)}</td><td class="row-actions"><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button data-act="save" data-id="${item.id}" type="button">保存</button><button data-act="test" data-id="${item.id}" type="button">测试连接</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("");
+    table.innerHTML = "<tr><th>名称</th><th>类型</th><th>主机</th><th>数据库</th><th></th></tr>" + dataSources.map((item) => `<tr><td>${esc(item.name)}</td><td>${item.db_type === "postgresql" ? "PostgreSQL" : "MySQL"}</td><td>${esc(item.host)}:${esc(item.port)}</td><td>${esc(item.database_name)}</td><td class="row-actions"><button data-act="edit" data-id="${item.id}" type="button">编辑</button><button data-act="save" data-id="${item.id}" type="button">保存</button><button data-act="test" data-id="${item.id}" type="button">测试连接</button><button class="danger" data-act="delete" data-id="${item.id}" type="button">删除</button></td></tr>`).join("");
     table.querySelectorAll("button").forEach((button) => button.onclick = () => actDataSource(button.dataset.id, button.dataset.act));
   }
   fillSourceSelect($("reportSource"), $("reportSource") && $("reportSource").value);
@@ -1043,7 +1044,8 @@ function dataSourceFormValues() {
     id: $("dataSourceId").value,
     name: form.name.value.trim(),
     host: form.host.value.trim(),
-    port: form.port.value.trim() || "3306",
+    dbType: form.dbType.value,
+    port: form.port.value.trim() || (form.dbType.value === "postgresql" ? "5432" : "3306"),
     username: form.username.value.trim(),
     password: form.password.value,
     database: form.database.value.trim()
@@ -1055,6 +1057,7 @@ function showDataSourceForm(item) {
   if (!item) {
     form.reset();
     $("dataSourceId").value = "";
+    form.dbType.value = "mysql";
     form.port.value = "3306";
     $("dataSourceTitle").textContent = "新建数据接入";
     $("dataSourceSubmit").textContent = "保存";
@@ -1062,6 +1065,7 @@ function showDataSourceForm(item) {
     $("dataSourceId").value = item.id;
     form.name.value = item.name;
     form.host.value = item.host;
+    form.dbType.value = item.db_type === "postgresql" ? "postgresql" : "mysql";
     form.port.value = item.port;
     form.username.value = item.username;
     form.password.value = "";
@@ -1099,6 +1103,7 @@ async function actDataSource(id, act) {
   if (item) showDataSourceForm(item);
 }
 $("dataSourceNew").onclick = () => showDataSourceForm(null);
+$("dataSourceType").onchange = () => { const form = $("dataSourceForm"); if (!$("dataSourceId").value || form.port.value === "3306" || form.port.value === "5432") form.port.value = form.dbType.value === "postgresql" ? "5432" : "3306"; };
 $("dataSourceClose").onclick = () => { $("dataSourceForm").hidden = true; };
 $("dataSourceTest").onclick = async () => {
   $("dataSourceStatus").textContent = "正在测试连接…";
@@ -1116,6 +1121,7 @@ $("dataSourceForm").onsubmit = async (event) => {
     $("dataSourceForm").hidden = true;
     $("dataSourceForm").reset();
     $("dataSourceId").value = "";
+    $("dataSourceForm").dbType.value = "mysql";
     $("dataSourceForm").port.value = "3306";
     loadDataSources();
   } catch (error) { $("dataSourceStatus").textContent = error.message; }
@@ -1869,13 +1875,14 @@ function showAlertReportResult(result, kind, xName, yName) {
   reportOptions($("alertReportY"), alertReportColumns, alertReportY);
   renderAlertReportTable();
 }
-function alertTimeSql(sql, windowValue, fromValue, toValue) {
+function alertTimeSql(sql, windowValue, fromValue, toValue, dbType) {
   const spans = { "30m": "30 MINUTE", "3h": "3 HOUR", "6h": "6 HOUR", "1d": "1 DAY", "7d": "7 DAY" };
   let clause = "";
   if (windowValue === "custom") {
     if (!fromValue || !toValue) throw new Error("请选择开始和结束时间");
     clause = "created_at >= '" + fromValue.replace("T", " ") + ":00' AND created_at <= '" + toValue.replace("T", " ") + ":00'";
-  } else clause = "created_at >= NOW() - INTERVAL " + spans[windowValue];
+  } else if (dbType === "postgresql") clause = "created_at >= NOW() - INTERVAL '" + spans[windowValue] + "'";
+  else clause = "created_at >= NOW() - INTERVAL " + spans[windowValue];
   const clean = String(sql || "").trim().replace(/;+\s*$/, "");
   const limit = clean.match(/\blimit\s*\d+\s*$/i);
   const body = limit ? clean.slice(0, limit.index).trim() : clean;
@@ -1888,8 +1895,10 @@ async function runAlertReport(item) {
   let sql = item ? item.sql_text : $("alertReportSql").value.trim();
   const kind = item ? (item.chart_kind || "bar") : $("alertReportKind").value;
   if (item) {
+    if (!dataSources.length) await loadDataSources();
     const line = document.querySelector("#alertReportList tr[data-id='" + item.id + "']");
-    sql = alertTimeSql(sql, line.querySelector(".alert-window").value, line.querySelector(".alert-from").value, line.querySelector(".alert-to").value);
+    const source = dataSources.find((row) => String(row.id) === String(item.source_id));
+    sql = alertTimeSql(sql, line.querySelector(".alert-window").value, line.querySelector(".alert-from").value, line.querySelector(".alert-to").value, source && source.db_type);
   }
   const result = await api("/api/reports/query", { method:"POST", body: new URLSearchParams({sourceId, sql}) });
   showAlertReportResult(result, kind, item && item.axis_x, item && item.axis_y);

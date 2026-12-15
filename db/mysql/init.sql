@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS data_sources (
   username VARCHAR(80) NOT NULL,
   password VARCHAR(512) NOT NULL,
   database_name VARCHAR(80) NOT NULL,
+  db_type VARCHAR(16) NOT NULL DEFAULT 'mysql',
   created_at DATETIME NOT NULL
 );
 

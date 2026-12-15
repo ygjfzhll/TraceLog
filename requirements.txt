@@ -1,1 +1,2 @@
 pymysql>=1.1.0
+psycopg2>=2.9

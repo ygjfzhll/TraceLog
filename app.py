@@ -741,10 +741,14 @@ def ensure_data_sources(cur):
           username VARCHAR(80) NOT NULL,
           password VARCHAR(512) NOT NULL,
           database_name VARCHAR(80) NOT NULL,
+          db_type VARCHAR(16) NOT NULL DEFAULT 'mysql',
           created_at DATETIME NOT NULL
         )
         """
     )
+    cur.execute("SHOW COLUMNS FROM data_sources LIKE 'db_type'")
+    if not cur.fetchone():
+        cur.execute("ALTER TABLE data_sources ADD COLUMN db_type VARCHAR(16) NOT NULL DEFAULT 'mysql'")
     cur.execute("SHOW COLUMNS FROM data_sources LIKE 'password'")
     column = cur.fetchone()
     if column and "512" not in str(column.get("Type") or ""):
@@ -759,7 +763,7 @@ def ensure_data_sources(cur):
 
 def data_source_row(cur, source_id):
     cur.execute(
-        "SELECT id, name, host, port, username, password, database_name FROM data_sources WHERE id=%s",
+        "SELECT id, name, host, port, username, password, database_name, db_type FROM data_sources WHERE id=%s",
         (int(source_id),),
     )
     row = cur.fetchone()
@@ -768,14 +772,36 @@ def data_source_row(cur, source_id):
     return row
 
 
+def source_type(row):
+    kind = str((row or {}).get("db_type") or "mysql").strip().lower()
+    return "postgresql" if kind in ("postgresql", "postgres", "pg") else "mysql"
+
+
+def source_port(row):
+    return int((row or {}).get("port") or (5432 if source_type(row) == "postgresql" else 3306))
+
+
 def connect_data_source(row, read_timeout=20):
     import pymysql
+    password = decrypt_secret(row.get("password") or "")
     try:
+        if source_type(row) == "postgresql":
+            import psycopg2
+            import psycopg2.extras
+            return psycopg2.connect(
+                host=row["host"],
+                port=source_port(row),
+                user=row["username"],
+                password=password,
+                dbname=row["database_name"],
+                connect_timeout=5,
+                cursor_factory=psycopg2.extras.RealDictCursor,
+            )
         return pymysql.connect(
             host=row["host"],
-            port=int(row["port"] or 3306),
+            port=source_port(row),
             user=row["username"],
-            password=decrypt_secret(row.get("password") or ""),
+            password=password,
             database=row["database_name"],
             connect_timeout=5,
             read_timeout=read_timeout,
@@ -795,9 +821,10 @@ def public_source(row):
         "id": row["id"],
         "name": row["name"],
         "host": row["host"],
-        "port": int(row["port"] or 3306),
+        "port": source_port(row),
         "username": row["username"],
         "database_name": row["database_name"],
+        "db_type": source_type(row),
     }
 
 
@@ -805,7 +832,7 @@ def list_data_sources(username=None):
     with connect() as conn:
         with conn.cursor() as cur:
             ensure_data_sources(cur)
-            sql = "SELECT id, name, host, port, username, database_name FROM data_sources"
+            sql = "SELECT id, name, host, port, username, database_name, db_type FROM data_sources"
             args = ()
             if username:
                 sql += " WHERE id IN (SELECT source_id FROM user_data_sources WHERE username=%s)"
@@ -836,9 +863,11 @@ def save_data_source(form):
     username = (form.get("username") or "").strip()
     password = form.get("password") or ""
     database_name = (form.get("database") or "").strip()
+    db_type = source_type({"db_type": form.get("dbType") or "mysql"})
     source_id = (form.get("id") or "").strip()
+    default_port = "5432" if db_type == "postgresql" else "3306"
     try:
-        port = int((form.get("port") or "3306").strip())
+        port = int((form.get("port") or default_port).strip())
     except ValueError:
         raise ValueError("端口不正确")
     if not name or not host or not username or not database_name:
@@ -861,20 +890,20 @@ def save_data_source(form):
                 cur.execute(
                     """
                     UPDATE data_sources
-                    SET name=%s, host=%s, port=%s, username=%s, password=%s, database_name=%s
+                    SET name=%s, host=%s, port=%s, username=%s, password=%s, database_name=%s, db_type=%s
                     WHERE id=%s
                     """,
-                    (name, host, port, username, password, database_name, int(source_id)),
+                    (name, host, port, username, password, database_name, db_type, int(source_id)),
                 )
             else:
                 if not password:
                     raise ValueError("请填写密码")
                 cur.execute(
                     """
-                    INSERT INTO data_sources (name, host, port, username, password, database_name, created_at)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s)
+                    INSERT INTO data_sources (name, host, port, username, password, database_name, db_type, created_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s)
                     """,
-                    (name, host, port, username, encrypt_secret(password), database_name, datetime.now()),
+                    (name, host, port, username, encrypt_secret(password), database_name, db_type, datetime.now()),
                 )
 
 
@@ -896,7 +925,7 @@ def test_data_source(form):
                 row = data_source_row(cur, source_id)
     else:
         try:
-            port = int((form.get("port") or "3306").strip())
+            port = int((form.get("port") or ("5432" if source_type({"db_type": form.get("dbType")}) == "postgresql" else "3306")).strip())
         except ValueError:
             raise ValueError("端口不正确")
         row = {
@@ -905,6 +934,7 @@ def test_data_source(form):
             "username": (form.get("username") or "").strip(),
             "password": form.get("password") or "",
             "database_name": (form.get("database") or "").strip(),
+            "db_type": source_type({"db_type": form.get("dbType")}),
         }
     link = connect_data_source(row)
     try:
@@ -953,10 +983,15 @@ def report_tables(source_id):
     link = connect_data_source(row)
     try:
         with link.cursor() as cur:
-            cur.execute(
-                "SELECT table_name AS name FROM information_schema.tables WHERE table_schema=%s ORDER BY table_name",
-                (row["database_name"],),
-            )
+            if source_type(row) == "postgresql":
+                cur.execute(
+                    "SELECT table_name AS name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY table_name"
+                )
+            else:
+                cur.execute(
+                    "SELECT table_name AS name FROM information_schema.tables WHERE table_schema=%s ORDER BY table_name",
+                    (row["database_name"],),
+                )
             names = [item["name"] for item in cur.fetchall()]
     finally:
         link.close()
@@ -974,7 +1009,8 @@ def report_columns(source_id, table):
     link = connect_data_source(row)
     try:
         with link.cursor() as cur:
-            cur.execute("SELECT * FROM `%s` LIMIT 0" % table)
+            quoted = '"%s"' % table if source_type(row) == "postgresql" else "`%s`" % table
+            cur.execute("SELECT * FROM %s LIMIT 0" % quoted)
             return [item[0] for item in cur.description or []]
     finally:
         link.close()
