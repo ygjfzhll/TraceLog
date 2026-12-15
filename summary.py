@@ -214,7 +214,7 @@ def _queries(span, scope):
     buckets_lat = _bucket_sql("latency", MS_EDGES)
     common = (
         " | stats by (container_name, method, uri) count() as hits, count() if (status:>=400) as errors, "
-        "min(%s) as min_v, max(%s) as max_v, sum(%s) as total_v, %s | sort by (hits desc) | limit 1000"
+        "min(%s) as min_v, max(%s) as max_v, sum(%s) as total_v, %s | sort by (hits desc)"
     )
     return [
         (
@@ -232,7 +232,7 @@ def _queries(span, scope):
             "ms",
             span + " " + scope + '`path":"` | unpack_json | stats by (container_name, path) count() as hits, '
             "count() if (status:>=400) as errors, min(latency) as min_v, max(latency) as max_v, sum(latency) as total_v, "
-            + buckets_lat + " | sort by (hits desc) | limit 1000",
+            + buckets_lat + " | sort by (hits desc)",
         ),
     ]
 
@@ -432,7 +432,7 @@ def _load(cur, table, namespace, container, start, end):
     if container:
         sql += " AND container_name=%s"
         args.append(container)
-    sql += " GROUP BY namespace_name, container_name, http_method, uri ORDER BY hits DESC LIMIT 1000"
+    sql += " GROUP BY namespace_name, container_name, http_method, uri ORDER BY hits DESC"
     cur.execute(sql, args)
     rows = []
     for item in cur.fetchall():
@@ -487,7 +487,7 @@ def read_stats(project_id, namespace, container, window, time_from, time_to):
         "projectName": project["name"],
         "namespaces": project.get("namespace_name") or "",
         "note": "。".join(notes),
-        "limited": len(rows) >= 1000,
+        "limited": False,
     }
 
 
@@ -766,7 +766,7 @@ def read_new_stats(project_id, namespace, container, window, time_from, time_to)
                 if container:
                     sql += " AND cur.container_name=%s"
                     args.append(container)
-                sql += " GROUP BY cur.namespace_name, cur.container_name, cur.uri ORDER BY first_seen DESC LIMIT 1000"
+                sql += " GROUP BY cur.namespace_name, cur.container_name, cur.uri ORDER BY first_seen DESC"
                 cur.execute(sql, args)
                 for item in cur.fetchall():
                     duration_hits = int(item.get("duration_hits") or 0)
@@ -800,6 +800,6 @@ def read_new_stats(project_id, namespace, container, window, time_from, time_to)
         "source": "summary",
         "slowMs": int(project.get("slow_ms") or 500),
         "note": "。".join(notes),
-        "limited": len(rows) >= 1000,
+        "limited": False,
         "newOnly": True,
     }

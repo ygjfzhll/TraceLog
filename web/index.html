@@ -734,7 +734,7 @@ async function runStat(data) {
     statsSortKey = "hits";
     statsSortDir = -1;
     statResults[data.key] = { rows: statsRows, kind: statsKind, project_id: data.project_id, time_window: data.time_window, name: data.name || "" };
-    $("statsStatus").textContent = (result.limited ? "显示请求最多的前 " + statsRows.length + " 个" : "共 " + statsRows.length + " 个") + (result.note ? "。" + result.note : "");
+    $("statsStatus").textContent = ("共 " + statsRows.length + " 个") + (result.note ? "。" + result.note : "");
     renderStats();
   } catch (error) { $("statsStatus").textContent = error.message; }
 }

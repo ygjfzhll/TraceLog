@@ -2418,7 +2418,7 @@ def api_stats(sources, deploy_mode, namespaces, containers, window, time_from=""
     prefix = "%s %s%s" % (span, scope_filter(deploy_mode, namespaces), container_filter(containers))
     stats = (
         "stats by (container_name, method, uri) count() as hits, min(%s) as min_ms, max(%s) as max_ms, "
-        "avg(%s) as avg_ms, quantile(0.95, %s) as p95_ms, count() if (status:>=400) as errors | sort by (hits desc) | limit 1000"
+        "avg(%s) as avg_ms, quantile(0.95, %s) as p95_ms, count() if (status:>=400) as errors | sort by (hits desc)"
     )
     queries = [(
         1,
@@ -2436,7 +2436,7 @@ def api_stats(sources, deploy_mode, namespaces, containers, window, time_from=""
             1,
             prefix + '`path":"` | unpack_json | stats by (container_name, path) count() as hits, min(latency) as min_ms, '
             "max(latency) as max_ms, avg(latency) as avg_ms, quantile(0.95, latency) as p95_ms, count() if (status:>=400) as errors | "
-            "sort by (hits desc) | limit 1000",
+            "sort by (hits desc)",
         ))
     from concurrent.futures import ThreadPoolExecutor, wait
 
@@ -2445,7 +2445,7 @@ def api_stats(sources, deploy_mode, namespaces, containers, window, time_from=""
         failure = None
         for source in sources:
             try:
-                found.extend(fetch_rows(source, query, 1000, 25))
+                found.extend(fetch_rows(source, query, 1000000, 25))
             except Exception as exc:
                 failure = exc
         return scale, found, failure
@@ -2506,7 +2506,7 @@ def api_stats(sources, deploy_mode, namespaces, containers, window, time_from=""
         if timed_out:
             raise ValueError("实时统计超时，请先选择一个容器，或取消实时改用汇总")
         raise ValueError("实时统计失败：" + str(failures[0])[:80])
-    return sorted(merged.values(), key=lambda item: item["hits"], reverse=True)[:1000]
+    return sorted(merged.values(), key=lambda item: item["hits"], reverse=True)
 
 
 _orig_do_get = Handler.do_GET
