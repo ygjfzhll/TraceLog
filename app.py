@@ -1832,7 +1832,7 @@ def ensure_alert_reports(cur):
 def alert_report_rows(username):
     admin = bool(account_flags(username).get("is_admin"))
     sql = """
-        SELECT r.id, r.name, r.project_id, p.name AS project_name, r.source_id, s.name AS source_name,
+        SELECT r.id, r.name, r.project_id, p.name AS project_name, r.source_id, s.name AS source_name, s.db_type,
                r.webhook, r.enabled, r.send_hour, r.send_minute, r.time_window,
                r.chart_kind, r.axis_x, r.axis_y, r.sql_text, r.updated_at
         FROM alert_reports r
@@ -1870,6 +1870,7 @@ def alert_report_rows(username):
                     "project_name": row.get("project_name") or "",
                     "source_id": int(row.get("source_id") or 0),
                     "source_name": row.get("source_name") or "",
+                    "db_type": source_type(row),
                     "chart_kind": row.get("chart_kind") or "bar",
                     "axis_x": row.get("axis_x") or "",
                     "axis_y": row.get("axis_y") or "",
