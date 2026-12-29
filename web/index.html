@@ -1948,14 +1948,33 @@ function showAlertReportResult(result, kind, xName, yName) {
   reportOptions($("alertReportY"), alertReportColumns, alertReportY);
   renderAlertReportTable();
 }
-function alertTimeSql(sql, windowValue, fromValue, toValue, dbType) {
+const alertColumnCache = {};
+async function alertTimeColumn(sourceId, sql) {
+  const match = String(sql || "").match(/\bfrom\s+([A-Za-z0-9_."`]+)/i);
+  if (!match || !sourceId) return "created_at";
+  const table = match[1].replace(/["`]/g, "").split(".").pop();
+  if (!/^[A-Za-z0-9_]+$/.test(table)) return "created_at";
+  const key = sourceId + ":" + table;
+  if (!alertColumnCache[key]) {
+    try {
+      const data = await api("/api/reports/columns", { method:"POST", body:new URLSearchParams({sourceId, table}) });
+      alertColumnCache[key] = data.columns || [];
+    } catch (error) { return "created_at"; }
+  }
+  const cols = alertColumnCache[key];
+  const prefer = ["created_at", "ingested_at", "log_time", "time", "ts", "timestamp", "created", "dt"];
+  for (const name of prefer) if (cols.includes(name)) return name;
+  return "created_at";
+}
+async function alertTimeSql(sql, windowValue, fromValue, toValue, dbType, sourceId) {
+  const column = await alertTimeColumn(sourceId, sql);
   const spans = { "30m": "30 MINUTE", "3h": "3 HOUR", "6h": "6 HOUR", "1d": "1 DAY", "7d": "7 DAY" };
   let clause = "";
   if (windowValue === "custom") {
     if (!fromValue || !toValue) throw new Error("请选择开始和结束时间");
-    clause = "created_at >= '" + fromValue.replace("T", " ") + ":00' AND created_at <= '" + toValue.replace("T", " ") + ":00'";
-  } else if (dbType === "postgresql") clause = "created_at >= NOW() - INTERVAL '" + spans[windowValue] + "'";
-  else clause = "created_at >= NOW() - INTERVAL " + spans[windowValue];
+    clause = column + " >= '" + fromValue.replace("T", " ") + ":00' AND " + column + " <= '" + toValue.replace("T", " ") + ":00'";
+  } else if (dbType === "postgresql") clause = column + " >= NOW() - INTERVAL '" + spans[windowValue] + "'";
+  else clause = column + " >= NOW() - INTERVAL " + spans[windowValue];
   let clean = String(sql || "").trim().replace(/;+\s*$/, "");
   let suffix = "";
   const limit = clean.match(/\blimit\s*\d+\s*$/i);
@@ -1972,7 +1991,7 @@ async function runAlertReport(item) {
   const kind = item ? (item.chart_kind || "bar") : $("alertReportKind").value;
   if (item) {
     const line = document.querySelector("#alertReportList tr[data-id='" + item.id + "']");
-    sql = alertTimeSql(sql, line.querySelector(".alert-window").value, line.querySelector(".alert-from").value, line.querySelector(".alert-to").value, item.db_type);
+    sql = await alertTimeSql(sql, line.querySelector(".alert-window").value, line.querySelector(".alert-from").value, line.querySelector(".alert-to").value, item.db_type, sourceId);
   }
   const result = await api("/api/reports/query", { method:"POST", body: new URLSearchParams({sourceId, sql}) });
   showAlertReportResult(result, kind, item && item.axis_x, item && item.axis_y);
