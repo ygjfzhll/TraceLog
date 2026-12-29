@@ -15,7 +15,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   is_admin TINYINT NOT NULL DEFAULT 0,
   can_create_project TINYINT NOT NULL DEFAULT 0,
   can_use_datasource TINYINT NOT NULL DEFAULT 0,
-  can_use_report TINYINT NOT NULL DEFAULT 0
+  can_use_report TINYINT NOT NULL DEFAULT 0,
+  can_use_ai TINYINT NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -208,13 +209,13 @@ CREATE TABLE IF NOT EXISTS stats_tables (
   updated_at DATETIME NOT NULL
 );
 
-INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report)
-SELECT 'admin', 'a11d04e7c3b84f0a9e6d25c81b7f4302$6a4e65170bcdaa3991d64a636f10f80d474b7543e70c3c7609674fa6e52eafe8', NOW(), 1, 0, 0, 0
+INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report, can_use_ai)
+SELECT 'admin', 'a11d04e7c3b84f0a9e6d25c81b7f4302$6a4e65170bcdaa3991d64a636f10f80d474b7543e70c3c7609674fa6e52eafe8', NOW(), 1, 0, 0, 0, 0
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE username = 'admin');
 
-INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report)
-SELECT 'anonymous', 'b7e21c90d4a65f1830c9ab44e2d70815$d6c177df44546ac32e7cfc86e8d00672868a156a2e13d3ee4832c48b76b025f8', NOW(), 0, 0, 0, 0
+INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report, can_use_ai)
+SELECT 'anonymous', 'b7e21c90d4a65f1830c9ab44e2d70815$d6c177df44546ac32e7cfc86e8d00672868a156a2e13d3ee4832c48b76b025f8', NOW(), 0, 0, 0, 0, 0
 FROM DUAL
 WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE username = 'anonymous');
 
@@ -253,3 +254,25 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   KEY idx_audit_time (created_at),
   KEY idx_audit_user (username)
 );
+
+CREATE TABLE IF NOT EXISTS ai_chats (
+  id VARCHAR(40) PRIMARY KEY,
+  username VARCHAR(64) NOT NULL,
+  title VARCHAR(120) NOT NULL,
+  turns_json MEDIUMTEXT NOT NULL,
+  context_json TEXT NOT NULL,
+  created_at DATETIME NULL,
+  updated_at DATETIME NOT NULL,
+  archived TINYINT NOT NULL DEFAULT 0,
+  KEY idx_ai_user (username, updated_at)
+);
+
+
+CREATE TABLE IF NOT EXISTS ai_prompts (
+  username VARCHAR(64) NOT NULL,
+  provider VARCHAR(32) NOT NULL,
+  prompt TEXT NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (username, provider)
+);
+

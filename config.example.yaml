@@ -15,3 +15,34 @@ auth:
   data_key: ""
   admin_user: admin
   admin_password: admin
+
+# AI 能力。填写后重启服务生效。access_key_secret 和 token 只放在服务器上。
+ai:
+  aliyun:
+    enabled: false
+    endpoint: openagent.cn-hangzhou.aliyuncs.com
+    region: cn-hangzhou
+    access_key_id: ""
+    access_key_secret: ""
+  nightingale:
+    enabled: false
+    base_url: http://mon.infra.com
+    token: ""
+  # 千问（阿里云百炼 OpenAI 兼容接口）
+  custom:
+    enabled: false
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    api_key: ""
+    model: qwen-plus
+  # MCP 总开关与外部访问凭证
+  mcp:
+    enabled: false
+    token: ""
+  # 各 MCP 按名称独立开关（mcp_名称）。vmlog：日志查询
+  mcp_vmlog:
+    enabled: false
+    name: vmlog
+    vmlog_url: ""
+    tenants: "1:1"
+    account_id: "1"
+    project_id: "1"

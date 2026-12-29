@@ -17,9 +17,15 @@ aside { background:var(--side); color:#e5e7eb; padding:16px 12px; display:flex; 
 .side-foot { margin-top:auto; display:flex; gap:8px; align-items:center; }
 .avatar { width:28px; height:28px; border-radius:50%; background:var(--accent); display:grid; place-items:center; }
 #logout { background:transparent; border:0; color:#94a3b8; cursor:pointer; }
-main { padding:24px 28px 40px; }
+main { padding:24px 28px 40px; } body.ai-open { overflow:hidden; } body.ai-open main { height:100vh; max-height:100vh; overflow:hidden; padding:16px 20px 16px; box-sizing:border-box; }
 .page { display:none; } .page.show { display:block; }
 .top { display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; }
+#page-ai .top { overflow:visible; }
+#page-ai .top .tools { display:flex; align-items:center; gap:10px; flex:0 0 auto; margin-right:4px; }
+#page-ai .top select { width:168px; min-width:168px; height:36px; margin:0; padding:0 36px 0 12px; flex:0 0 auto; background:#fff; }
+#page-ai .top .gear { width:36px; height:36px; margin:0; padding:0; flex:0 0 auto; border:1px solid var(--line); border-radius:8px; background:#fff; color:#334155; cursor:pointer; }
+#aiPromptForm .sheet { width:min(640px,100%); }
+#aiPromptForm textarea { min-height:120px; }
 .top button[hidden] { display:none !important; }
 h1 { font-size:18px; margin:0; }
 .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px 18px; }
@@ -241,6 +247,55 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 #alertList .hook { overflow:hidden; color:#334155; white-space:nowrap; text-overflow:ellipsis; }
 #alertForm { margin-bottom:14px; }
 #alertForm[hidden] { display:none !important; }
+#page-ai.show { height:calc(100% - 42px); min-height:0; overflow:hidden; display:flex; flex-direction:column; } #page-ai .ai-layout { flex:1 1 auto; height:auto; min-height:0; display:grid; grid-template-columns:260px minmax(0,1fr); gap:12px; }
+#page-ai .ai-history, #page-ai .ai-panel { align-self:stretch; height:100%; max-height:100%; } #page-ai .ai-history { display:flex; flex-direction:column; min-height:0; overflow:hidden; padding:12px; }
+#page-ai .ai-history button { width:100%; margin-top:8px; overflow:hidden; text-align:left; text-overflow:ellipsis; white-space:nowrap; }
+#page-ai .ai-history .list { overflow:auto; }
+#page-ai .ai-history .item { width:100%; margin:0; padding:8px; border:0; border-bottom:1px solid var(--line); background:transparent; cursor:pointer; }
+#page-ai .ai-history .item small { display:block; color:#64748b; }
+#page-ai .chat-row { display:flex; align-items:center; border-bottom:1px solid var(--line); }
+#page-ai .chat-row .item { width:auto; flex:1; border:0; } #page-ai .chat-row.active { background:#eaf2ff; border-radius:8px; }
+#page-ai .chat-menu { position:relative; }
+#page-ai .chat-row .more { width:28px; margin:0; padding:0; color:#64748b; background:transparent; border:0; cursor:pointer; }
+#page-ai .chat-pop { position:fixed; z-index:1000; display:none; min-width:112px; padding:4px; border:1px solid var(--line); border-radius:8px; background:#fff; box-shadow:0 8px 24px rgba(15,23,42,.12); }
+#page-ai .chat-pop.show { display:block; }
+#page-ai .chat-pop button { width:100%; margin:0; padding:6px 8px; text-align:left; background:transparent; border:0; cursor:pointer; }
+#page-ai .ai-panel { min-height:0; display:flex; flex-direction:column; padding:0; overflow:hidden; }
+#page-ai .ai-log { flex:1 1 auto; min-height:0; overflow:auto; padding:22px 24px 12px; background:#f8fafc; }
+#page-ai .ai-empty { margin:auto; max-width:460px; color:#64748b; text-align:center; }
+#page-ai .ai-empty b { display:block; margin-bottom:4px; color:#1c2430; font-size:16px; }
+#page-ai .ai-row { display:flex; margin:0 0 16px; }
+#page-ai .ai-row.mine { justify-content:flex-end; }
+#page-ai .ai-bubble { max-width:min(760px, 84%); padding:11px 14px; border-radius:14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+#page-ai .mine .ai-bubble { background:#2563eb; color:#fff; border-bottom-right-radius:5px; }
+#page-ai .reply .ai-bubble { max-width:min(980px, 96%); background:#fff; border:1px solid var(--line); border-bottom-left-radius:5px; line-height:1.7; }
+#page-ai .ai-bubble .meta { margin:0 0 6px; color:#64748b; }
+#page-ai .pending .ai-bubble { color:#64748b; }
+#page-ai details { margin:0 0 8px; }
+#page-ai summary { width:max-content; color:#64748b; cursor:pointer; }
+#page-ai .ai-rich { overflow-wrap:anywhere; } #page-ai .ai-rich p { margin:0 0 8px; } #page-ai .ai-item { margin:0 0 6px; padding-left:16px; } #page-ai .ai-table { overflow:auto; margin:8px 0 12px; border:1px solid var(--line); border-radius:8px; } #page-ai .ai-rich h3 { margin:16px 0 8px; font-size:15px; } #page-ai .ai-html-actions { display:flex; align-items:center; gap:8px; margin:0 0 10px; } #page-ai .ai-html-actions span { color:#334155; } #page-ai .ai-html-actions button { height:30px; margin:0; padding:0 12px; border:1px solid #bfdbfe; border-radius:8px; background:#eff6ff; color:#1d4ed8; cursor:pointer; } #page-ai .ai-table table { width:100%; border-collapse:collapse; } #page-ai .ai-table td { padding:8px 10px; border-bottom:1px solid #eef2f7; white-space:normal; word-break:break-word; font-size:12px; text-align:left; vertical-align:middle; } #page-ai .ai-table th { color:#64748b; font-weight:650; background:#f8fafc; } #page-ai .ai-table tr:first-child td { color:#64748b; font-weight:650; background:#f8fafc; } #page-ai .ai-code { overflow:auto; margin:8px 0 12px; padding:10px 12px; border-radius:8px; background:#0f172a; color:#e2e8f0; white-space:pre; line-height:1.55; } #page-ai .ai-inline { padding:0 4px; border-radius:4px; background:#e2e8f0; color:#0f172a; } #page-ai details pre { margin:8px 0 0; overflow:auto; max-height:280px; white-space:pre-wrap; color:#475569; background:#f8fafc; border-radius:8px; padding:10px; }
+#page-ai .ai-compose { position:static; flex:0 0 auto; margin:0 12px 12px; display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; padding:10px; border:1px solid var(--line); border-radius:12px; background:#fff; box-shadow:0 4px 14px rgba(15,23,42,.06); }
+#page-ai .ai-shots { display:flex; gap:8px; width:100%; }
+#page-ai .ai-shots:empty { display:none; }
+#page-ai .ai-shot { position:relative; width:64px; height:64px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:#f8fafc; }
+#page-ai .ai-shot img { width:100%; height:100%; object-fit:cover; }
+#page-ai .ai-shot button { position:absolute; top:2px; right:2px; width:18px; height:18px; min-width:18px; margin:0; padding:0; border:0; border-radius:50%; background:rgba(15,23,42,.62); color:#fff; line-height:18px; cursor:pointer; }
+#page-ai .mine .ai-bubble img { display:block; max-width:220px; max-height:160px; margin-top:8px; border-radius:8px; }
+#page-ai .ai-rich a { color:#2563eb; }
+#page-ai .ai-save { margin-left:8px; padding:1px 8px; border:1px solid #bfdbfe; border-radius:6px; background:#eff6ff; color:#1d4ed8; font-size:12px; cursor:pointer; }
+#page-ai .ai-download { margin:0 0 8px; }
+#page-ai .ai-download button { height:32px; padding:0 12px; border:1px solid #2563eb; border-radius:8px; background:#eff6ff; color:#1d4ed8; cursor:pointer; }
+#page-ai textarea { height:84px; min-height:84px; max-height:180px; margin:0; resize:none; border-radius:10px; line-height:1.5; }
+#page-ai .ai-compose button { height:42px; min-width:72px; flex:0 0 auto; }
+#page-ai #aiStop { background:#fff; color:#334155; border:1px solid #d5d9e2; border-radius:8px; cursor:pointer; }
+#page-ai #aiStop:disabled { color:#94a3b8; cursor:default; }
+
+.ai-channel-pick{display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 4px}
+.ai-channel-card{flex:1;min-width:140px;border:1px solid #d7dde8;border-radius:10px;background:#fff;padding:14px 12px;cursor:pointer;text-align:left}
+.ai-channel-card:hover{border-color:#2563eb;background:#f0f5ff}
+.ai-channel-card b{display:block;font-size:15px;margin-bottom:4px}
+.ai-channel-card small{color:#6b7280}
+.ai-channel-tag{color:#2563eb}
 </style>
 </head>
 <body>
@@ -254,6 +309,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <button type="button" data-page="datasources" data-data="1">数据接入</button>
 <button type="button" data-page="alerts">告警接入</button>
 <button type="button" data-page="alert-reports">告警报表</button>
+<button type="button" data-page="ai" data-ai="1">AI 运维</button>
 <button type="button" data-page="projects">项目管理</button>
 <button type="button" data-page="sources" data-admin="1">日志接入</button>
 <button type="button" data-page="fields" data-admin="1">查询条件</button>
@@ -337,6 +393,7 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <label class="permit"><input type="checkbox" id="canCreateProject" name="canCreateProject" value="1" />允许新建项目</label>
 <label class="permit"><input type="checkbox" id="canDataSource" name="canDataSource" value="1" />允许数据接入</label>
 <label class="permit"><input type="checkbox" id="canReport" name="canReport" value="1" />允许日志报表</label>
+<label class="permit"><input type="checkbox" id="canAi" name="canAi" value="1" />允许 AI 能力</label>
 <label>可查看的项目</label><div id="grantProjects" class="checks"></div>
 <label>可查看的数据源</label><div id="grantSources" class="checks"></div><input type="hidden" id="userEditing" />
 <div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" type="button" data-close="userForm">取消</button></div>
@@ -409,7 +466,15 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <p class="meta" id="reportStatus"></p>
 <div class="card" id="reportChart" style="margin-top:14px" hidden></div>
 <div class="card" id="reportTableCard" style="margin-top:14px;overflow:auto" hidden><table id="reportData"></table></div></section>
+
+<section class="page" id="page-ai"><div class="top"><h1>AI 运维</h1><div class="tools"><button id="aiSettings" class="gear" type="button" title="提示词设置">⚙</button><select id="aiProvider"><option value="aliyun">阿里云</option><option value="nightingale">夜莺</option><option value="vmlog">日志</option></select></div></div>
+<div class="ai-layout"><aside class="card ai-history"><button class="primary" id="aiNew" type="button">新建会话</button><div id="aiChatList" class="list"></div></aside><div class="card ai-panel"><div id="aiLog" class="ai-log"><div class="ai-empty" id="aiEmpty"><b>开始提问</b>可以直接问告警、机器状态或云上配置。</div></div>
+<form id="aiForm" class="ai-compose"><div id="aiShots" class="ai-shots"></div><textarea id="aiMessage" placeholder="输入问题，Enter 发送，可直接粘贴图片"></textarea><button class="primary" id="aiSend" type="submit">发送</button><button id="aiStop" type="button" disabled>暂停</button></form>
+</div></div></section>
 </main></div>
+<form class="modal" id="aiPromptForm" hidden><div class="sheet"><h2>提示词设置</h2><label>阿里云</label><textarea id="aliyunPrompt" maxlength="4000" placeholder="只在阿里云新建会话时发送一次"></textarea><label>夜莺</label><textarea id="nightingalePrompt" maxlength="4000" placeholder="只在夜莺新建会话时发送一次"></textarea><label>日志</label><textarea id="customPrompt" maxlength="4000" placeholder="每次日志分析提问都会作为系统要求带入"></textarea><div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" type="button" data-close="aiPromptForm">取消</button></div></div></form>
+<form class="modal" id="renameForm" hidden><div class="sheet"><h2>重命名会话</h2><label>会话名称</label><input id="renameTitle" required /><input id="renameId" type="hidden" /><div class="actions"><button class="primary" type="submit">确定</button><button class="ghost" type="button" data-close="renameForm">取消</button></div></div></form>
+<form class="modal" id="aiChannelForm" hidden><div class="sheet"><h2>为新会话选择渠道</h2><div class="ai-channel-pick" id="aiChannelPick"></div><div class="actions"><button class="ghost" type="button" data-close="aiChannelForm">取消</button></div></div></form>
 <script>
 
 const $ = (id) => document.getElementById(id);
@@ -433,9 +498,9 @@ async function api(url, options) {
 }
 function esc(value) { return String(value ?? "").replace(/[&<>"]/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])); }
 function fmt(value) { return value ? String(value).replace("T"," ").slice(0,19) : ""; }
-document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); try { localStorage.setItem("tracelog-page", button.dataset.page); } catch (error) {} if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "alert-reports") loadAlertReports(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); }; });
-$("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
-$("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } catch (error) { $("loginStatus").textContent = error.message; } };
+document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.body.classList.toggle("ai-open", button.dataset.page === "ai"); document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); try { localStorage.setItem("tracelog-page", button.dataset.page); } catch (error) {} if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "alert-reports") loadAlertReports(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); if (button.dataset.page === "ai") requestAnimationFrame(() => requestAnimationFrame(() => { const log = $("aiLog"); if (log) log.scrollTop = log.scrollHeight; })); }; });
+$("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } catch (error) { $("loginStatus").textContent = error.message; } };
+$("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("logout").onclick = async () => { await fetch("/api/logout", { method:"POST" }); location.reload(); };
 let current = null, savedLinks = [], statsRows = [], statsKind = "api", statsSortKey = "hits", statsSortDir = -1, statsNewMode = false, slowMs = 500;
 function isLoose(key) { return String(key || "").startsWith("unlinked:"); }
@@ -950,11 +1015,11 @@ async function loadFields() { const body = await api("/api/fields"); window.fiel
 $("fieldKind").onchange = () => { $("patternBox").hidden = $("fieldKind").value !== "template"; };
 $("fieldForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/fields", { method:"POST", body: formBody(event.target) }); $("fieldStatus").textContent = "已保存"; loadFields(); } catch (error) { $("fieldStatus").textContent = error.message; } };
 async function loadUsers() { if (!window.isAdmin) return; const body = await api("/api/users"); window.userCache = body.users || []; $("userTable").innerHTML = "<tr><th>用户</th><th></th></tr>" + window.userCache.map((item) => `<tr><td>${esc(item.username)}</td><td class="row-actions"><button data-name="${esc(item.username)}" type="button">编辑</button></td></tr>`).join(""); $("userTable").querySelectorAll("button").forEach((button) => button.onclick = () => openUser(window.userCache.find((item) => item.username === button.dataset.name))); }
-async function openUser(item) { $("userForm").hidden = false; $("userEditing").value = item ? "1" : ""; $("userFormTitle").textContent = item ? "编辑用户" : "添加用户"; $("userName").value = item ? item.username : ""; $("userName").readOnly = !!item; $("userPasswordBox").hidden = false; $("userPassword").value = ""; $("userPasswordLabel").textContent = item ? "新密码" : "密码"; $("userPassword").placeholder = item ? "不修改请留空" : ""; $("canCreateProject").checked = !!(item && (item.is_admin || item.can_create_project)); $("canDataSource").checked = !!(item && (item.is_admin || item.can_use_datasource)); $("canReport").checked = !!(item && (item.is_admin || item.can_use_report)); const picked = new Set(item ? String(item.project_ids || "").split(",") : []); $("grantProjects").innerHTML = (window.projectCache || []).map((project) => `<label><input type="checkbox" name="projectIds" value="${project.id}" ${picked.has(String(project.id)) ? "checked" : ""} style="width:auto" />${esc(project.name)}</label>`).join(""); try { await loadDataSources(); } catch (error) {} const pickedSources = new Set(item ? String(item.data_source_ids || "").split(",") : []); $("grantSources").innerHTML = dataSources.length ? dataSources.map((source) => `<label><input type="checkbox" name="dataSourceIds" value="${source.id}" ${pickedSources.has(String(source.id)) ? "checked" : ""} style="width:auto" />${esc(source.name)}</label>`).join("") : "<span class='meta'>还没有数据源</span>"; }
+async function openUser(item) { $("userForm").hidden = false; $("userEditing").value = item ? "1" : ""; $("userFormTitle").textContent = item ? "编辑用户" : "添加用户"; $("userName").value = item ? item.username : ""; $("userName").readOnly = !!item; $("userPasswordBox").hidden = false; $("userPassword").value = ""; $("userPasswordLabel").textContent = item ? "新密码" : "密码"; $("userPassword").placeholder = item ? "不修改请留空" : ""; $("canCreateProject").checked = !!(item && (item.is_admin || item.can_create_project)); $("canDataSource").checked = !!(item && (item.is_admin || item.can_use_datasource)); $("canReport").checked = !!(item && (item.is_admin || item.can_use_report)); $("canAi").checked = !!(item && (item.is_admin || item.can_use_ai)); const picked = new Set(item ? String(item.project_ids || "").split(",") : []); $("grantProjects").innerHTML = (window.projectCache || []).map((project) => `<label><input type="checkbox" name="projectIds" value="${project.id}" ${picked.has(String(project.id)) ? "checked" : ""} style="width:auto" />${esc(project.name)}</label>`).join(""); try { await loadDataSources(); } catch (error) {} const pickedSources = new Set(item ? String(item.data_source_ids || "").split(",") : []); $("grantSources").innerHTML = dataSources.length ? dataSources.map((source) => `<label><input type="checkbox" name="dataSourceIds" value="${source.id}" ${pickedSources.has(String(source.id)) ? "checked" : ""} style="width:auto" />${esc(source.name)}</label>`).join("") : "<span class='meta'>还没有数据源</span>"; }
 $("openUser").onclick = () => openUser(null);
 $("openPassword").onclick = () => { $("passwordForm").hidden = false; };
 document.querySelectorAll("[data-close]").forEach((button) => button.onclick = () => { $(button.dataset.close).hidden = true; });
-$("userForm").onsubmit = async (event) => { event.preventDefault(); const body = formBody(event.target); body.set("canCreateProject", $("canCreateProject").checked ? "1" : ""); body.set("canDataSource", $("canDataSource").checked ? "1" : ""); body.set("canReport", $("canReport").checked ? "1" : ""); try { await api($("userEditing").value ? "/api/users/permissions" : "/api/users", { method:"POST", body }); $("userForm").hidden = true; loadUsers(); } catch (error) { $("userStatus").textContent = error.message; } };
+$("userForm").onsubmit = async (event) => { event.preventDefault(); const body = formBody(event.target); body.set("canCreateProject", $("canCreateProject").checked ? "1" : ""); body.set("canDataSource", $("canDataSource").checked ? "1" : ""); body.set("canReport", $("canReport").checked ? "1" : ""); body.set("canAi", $("canAi").checked ? "1" : ""); try { await api($("userEditing").value ? "/api/users/permissions" : "/api/users", { method:"POST", body }); $("userForm").hidden = true; loadUsers(); } catch (error) { $("userStatus").textContent = error.message; } };
 $("passwordForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/password", { method:"POST", body: formBody(event.target) }); $("passwordForm").hidden = true; } catch (error) { $("passwordStatus").textContent = error.message; } };
 function fillHomeProjects() { const select = $("homeProject"); if (!select) return; const current = select.value; select.innerHTML = projectOptions(current); if (current) select.value = current; fillHomeLinks(); }
 function fillHomeLinks() {
@@ -1019,7 +1084,15 @@ async function loadHome() {
     $("homeReports").querySelectorAll("button").forEach((button) => button.onclick = async () => { document.querySelector('[data-page="reports"]').click(); await loadSavedReports(); actSavedReport(button.dataset.id, "view"); });
   } catch (error) { $("homeReports").innerHTML = "<p class='meta'>" + esc(error.message) + "</p>"; }
 }
-async function enter(name, isAdmin, canCreate, canData, canReport) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); let savedPage = "home"; try { savedPage = localStorage.getItem("tracelog-page") || "home"; } catch (error) {} const savedButton = document.querySelector('.nav button[data-page="' + savedPage + '"]'); if (savedButton && !savedButton.hidden && savedPage !== "home") savedButton.click(); }
+function syncAiProviders(aliyun, nightingale, custom, vmlog) {
+  const select = $("aiProvider");
+  [...select.options].forEach((option) => { option.hidden = option.value === "aliyun" ? !aliyun : option.value === "nightingale" ? !nightingale : !vmlog; });
+  const visible = [...select.options].filter((option) => !option.hidden);
+  if (visible.length && select.selectedOptions[0].hidden) select.value = visible[0].value;
+  select.hidden = false;
+  loadAiChats();
+}
+async function enter(name, isAdmin, canCreate, canData, canReport, canAi, aiAliyun, aiNightingale, aiCustom, aiVmlog) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); document.querySelectorAll("[data-ai]").forEach((el) => { el.hidden = !(isAdmin || canAi); }); syncAiProviders(aiAliyun !== false, aiNightingale !== false, !!aiCustom, !!aiVmlog); $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); let savedPage = "home"; try { savedPage = localStorage.getItem("tracelog-page") || "home"; } catch (error) {} const savedButton = document.querySelector('.nav button[data-page="' + savedPage + '"]'); if (savedButton && !savedButton.hidden && savedPage !== "home") savedButton.click(); }
 let dataSources = [];
 
 function fillSourceSelect(select, selected) {
@@ -1927,5 +2000,465 @@ $("alertReportForm").onsubmit = async (event) => {
   } catch (error) { $("alertReportStatus").textContent = error.message; }
 };
 
-fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport); } });
+
+$("aiSettings").onclick = async () => { const data = await api("/api/ai/prompt", {method:"POST", body:new URLSearchParams({action:"get"})}); $("aliyunPrompt").value = data.aliyun || ""; $("nightingalePrompt").value = data.nightingale || ""; $("customPrompt").value = data.custom || ""; $("aiPromptForm").hidden = false; };
+$("aiPromptForm").onsubmit = async (event) => { event.preventDefault(); const body = new URLSearchParams(); body.set("action", "save"); body.set("aliyun", $("aliyunPrompt").value.trim()); body.set("nightingale", $("nightingalePrompt").value.trim()); body.set("custom", $("customPrompt").value.trim()); await api("/api/ai/prompt", {method:"POST", body}); $("aiPromptForm").hidden = true; };
+$("aiMessage").addEventListener("keydown", (event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("aiForm").requestSubmit(); } });
+let aiSource = "";
+let aiTurns = [];
+const aiPollers = new Set();
+let aiClient = "";
+try { aiClient = localStorage.getItem("tracelog-ai-client") || ""; if (!aiClient) { aiClient = Math.random().toString(16).slice(2, 10) + Date.now().toString(16).slice(-8); localStorage.setItem("tracelog-ai-client", aiClient); } } catch (error) { aiClient = "browser"; }
+function saveAiTurns() { try { localStorage.setItem("tracelog-ai-" + aiClient, JSON.stringify(aiTurns.slice(-30))); } catch (error) {} }
+function drawAiTurns() {
+  const log = $("aiLog");
+  if (!aiTurns.length) return;
+  const empty = $("aiEmpty");
+  if (empty) empty.remove();
+  const opened = new Set([...log.querySelectorAll("details[open]")].map((item) => item.dataset.turn));
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  log.innerHTML = aiTurns.map((item, index) => `<div class="ai-row mine"><div class="ai-bubble">${esc(item.question)}${(item.images || []).map((image) => `<img src="${esc(image.data)}" alt="">`).join("")}</div></div><div class="ai-row reply${item.pending ? " pending" : ""}"><div class="ai-bubble">${item.steps || (!nightingaleReply(item) && thoughtInAnswer(item.answer)) ? `<details data-turn="${index}"><summary>查看思考步骤</summary><pre>${esc(item.steps || "")}</pre></details>` : ""}${item.pending ? "正在生成，请稍候…" : ""}<div class="ai-rich"></div></div></div>`).join("");
+  log.querySelectorAll(".ai-rich").forEach((box, index) => { const item = aiTurns[index] || {}; const answer = nightingaleReply(item) ? item.answer || "" : item.answer || ""; const parts = nightingaleReply(item) ? {steps:"", answer} : splitAiAnswer(answer); renderAiAnswer(box, parts.answer, index, nightingaleReply(item));
+    if (nightingaleReply(item)) {
+      const file = aiHtmlFile(item.answer);
+      if (file) {
+        const name = aiHtmlName(item.answer);
+        const bar = document.createElement("div");
+        bar.className = "ai-html-actions";
+        bar.innerHTML = `<span>${esc(name)}</span><button type="button">浏览</button><button type="button">下载</button>`;
+        box.parentElement.insertBefore(bar, box);
+        const buttons = bar.querySelectorAll("button");
+        buttons[0].onclick = () => openAiHtml(file);
+        buttons[1].onclick = () => saveAiHtml(file, name);
+      }
+    }
+    const pre = box.parentElement.querySelector("pre"); if (parts.steps && pre) pre.textContent = parts.steps + "\n\n" + pre.textContent; });
+  log.querySelectorAll(".ai-file").forEach((link) => link.onclick = (event) => { event.preventDefault(); const local = aiHtmlFile(aiTurns[Number(link.dataset.index)] && aiTurns[Number(link.dataset.index)].answer); if (local) { window.open(URL.createObjectURL(new Blob([local], {type:"text/html;charset=utf-8"})), "_blank"); return; } const body = new URLSearchParams(); body.set("client", aiClient); body.set("path", link.dataset.file); fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "打不开"); } return res.blob(); }).then((blob) => window.open(URL.createObjectURL(blob), "_blank")).catch((error) => alert(error.message)); });
+  log.querySelectorAll(".ai-save").forEach((button) => button.onclick = () => saveAiFile(Number(button.dataset.index), button.dataset.file));
+  log.querySelectorAll(".ai-download button").forEach((button) => button.onclick = () => downloadAiHtml(aiTurns[Number(button.dataset.index)] && aiTurns[Number(button.dataset.index)].answer));
+function nightingaleReply(item) {
+  const source = String(item && item.sources || "");
+  if (source.includes("夜莺")) return true;
+  if (source.includes("阿里云") || source.includes("千问") || source.includes("日志")) return false;
+  return $("aiProvider") && $("aiProvider").value === "nightingale";
+}
+function thoughtInAnswer(answer) {
+  return splitAiAnswer(answer).steps.length > 0;
+}
+function isThoughtLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed || trimmed.startsWith("|") || /^[-|]{3,}$/.test(trimmed) || trimmed.startsWith("<")) return false;
+  if (/\d{1,2}:\d{2}/.test(trimmed) && /[A-Za-z]+-[A-Za-z0-9]+/.test(trimmed)) return false;
+  const letters = trimmed.replace(/[^A-Za-z]/g, "").length;
+  const chinese = (trimmed.match(/[\u4e00-\u9fff]/g) || []).length;
+  const words = trimmed.match(/\b[A-Za-z]{2,}\b/g) || [];
+  if (/^(the|let me|i will|i'll|let's|today is|so |also|now|data|note|structure|user asks|wait|hmm|query searched|list from)/i.test(trimmed)) return true;
+  if (/\b(i already|so values|avoid nested|header|kpi|section|recommendations|queried|structure)\b/i.test(trimmed)) return true;
+  return words.length >= 2 && letters > chinese * 2;
+}
+function splitAiAnswer(answer) {
+  const lines = String(answer || "").split(/\n/);
+  const conclusion = lines.findIndex((line) => /结论速览|^#{0,3}\s*结论/.test(line.trim()));
+  const steps = [];
+  const result = [];
+  let last = "result";
+  lines.forEach((line, index) => {
+    if (conclusion > 0 && index < conclusion) { steps.push(line); last = "steps"; return; }
+    if (!line.trim()) { (last === "steps" ? steps : result).push(line); return; }
+    if (isThoughtLine(line)) { steps.push(line); last = "steps"; }
+    else { result.push(line); last = "result"; }
+  });
+  return {steps: steps.join("\n").trim(), answer: result.join("\n").trim()};
+}
+function aiHtmlFile(answer) {
+  const text = String(answer || "");
+  const fenced = text.match(/```(?:html)?\s*([\s\S]*?<html[\s\S]*?<\/html>)\s*```/i);
+  const source = fenced ? fenced[1] : text;
+  const start = source.search(/<!doctype html|<html\b/i);
+  if (start < 0) return "";
+  const end = source.toLowerCase().lastIndexOf("</html>");
+  return end > start ? source.slice(start, end + 7) : source.slice(start);
+}
+function aiHtmlName(answer) {
+  const text = String(answer || "");
+  const cut = text.search(/<!doctype html|<html\b|```html/i);
+  const head = cut > 0 ? text.slice(0, cut) : "";
+  const named = head.match(/[\w.-]+\.html?/i);
+  return named ? named[0].split("/").pop() : "report.html";
+}
+function openAiHtml(html) {
+  window.open(URL.createObjectURL(new Blob([html], {type:"text/html;charset=utf-8"})), "_blank");
+}
+function saveAiHtml(html, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([html], {type:"text/html;charset=utf-8"}));
+  link.download = name || "report.html";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+function downloadAiHtml(answer) {
+  const html = aiHtmlFile(answer);
+  if (!html) return;
+  const blob = new Blob([html], {type:"text/html;charset=utf-8"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = "report.html";
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+function aiFileLink(index, file) {
+  const name = String(file).split("/").pop();
+  return `<a class="ai-file" href="#" data-index="${index}" data-file="${esc(name)}">${esc(name)}</a><button type="button" class="ai-save" data-index="${index}" data-file="${esc(name)}">下载</button>`;
+}
+function saveAiFile(index, name) {
+  const local = aiHtmlFile(aiTurns[index] && aiTurns[index].answer);
+  const save = (blob) => { const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = name || "report.html"; link.click(); URL.revokeObjectURL(link.href); };
+  if (local) { save(new Blob([local], {type:"text/html;charset=utf-8"})); return; }
+  const body = new URLSearchParams();
+  body.set("client", aiClient);
+  body.set("path", name);
+  fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "下载失败"); } return res.blob(); }).then(save).catch((error) => alert(error.message));
+}
+function aiLine(text, index) {
+  let html = esc(text).replace(/`([^`]+)`/g, "<code class=\"ai-inline\">$1</code>").replace(/\*\*(.*?)\*\*/g, "<b>$1</b>");
+  html = html.replace(/`((?:output\/)?[\w.-]+\.html?)`/gi, (all, file) => aiFileLink(index, file));
+  html = html.replace(/(^|[^\w./])((?:output\/)?[\w.-]+\.html?)(?=$|[^\w.-])/gi, (all, prefix, file) => prefix + aiFileLink(index, file));
+  return html;
+}
+function renderAiAnswer(box, answer, index, nightingale) {
+  const rawLines = String(answer || "").replace(/```[^\n]*\n<!doctype html[\s\S]*?<\/html>\s*```/gi, "").replace(/<!doctype html[\s\S]*?<\/html>/gi, "").split(/\n/);
+  const lines = [];
+  rawLines.forEach((line) => {
+    const prev = lines.length ? lines[lines.length - 1] : "";
+    const cur = line.trim();
+    if (prev.trim().startsWith("|") && cur && !cur.startsWith("|") && !cur.startsWith("#") && !cur.startsWith("```") && !cur.startsWith("结论")) {
+      lines[lines.length - 1] = prev.replace(/\s+$/, " ") + cur;
+      return;
+    }
+    lines.push(line);
+  });
+  const rows = [];
+  let html = "";
+  let code = [];
+  let skipNote = false;
+  let skipStyle = false;
+  function flushRows() {
+    if (!rows.length) return;
+    const parsed = rows.map((row) => row.split("|").map((cell) => cell.trim()).filter((cell) => cell));
+    const bodyRows = parsed.filter((cells) => cells.length && !cells.every((cell) => /^:?-{3,}:?$/.test(cell)));
+    const head = bodyRows.length > 1 ? bodyRows[0] : null;
+    const body = (head ? bodyRows.slice(1) : bodyRows).map((cells) => "<tr>" + cells.map((cell) => `<td>${aiLine(cell, index)}</td>`).join("") + "</tr>").join("");
+    const headHtml = head ? "<tr>" + head.map((cell) => `<th>${aiLine(cell, index)}</th>`).join("") + "</tr>" : "";
+    html += `<div class="ai-table"><table>${headHtml}${body}</table></div>`;
+    rows.length = 0;
+  }
+  function flushCode() {
+    const body = code.join("\n").trim();
+    code = [];
+    if (!body || body === "[HTML 报告已保存在本条回复]" || /<!doctype html|<html\b/i.test(body)) return;
+    html += `<pre class="ai-code">${esc(body)}</pre>`;
+  }
+  lines.forEach((line) => {
+    const trimmed = line.trim();
+    if (skipStyle) {
+      if (/^下一步|^#{1,3}\s|^[一二三四五六七八九十]+、/.test(trimmed)) skipStyle = false;
+      else return;
+    }
+    if (/auto-fit|minmax\(|border-collapse|样式自检|目检/.test(trimmed) || /^\**\s*样式\s*\**$/.test(trimmed)) { skipStyle = true; return; }
+    if (skipNote) {
+      if (!trimmed || /^(结果详情|下一步|结论|#)/.test(trimmed)) skipNote = false;
+      else return;
+    }
+    if (!nightingale && /注意事项|指标原始返回|生效范围需核对/.test(trimmed)) { skipNote = true; return; }
+    if (trimmed.startsWith("```")) { code.length ? flushCode() : code.push(""); return; }
+    if (code.length) { code.push(line); return; }
+    if (trimmed.startsWith("|") && !trimmed.includes("---")) { rows.push(trimmed); return; }
+    flushRows();
+    if (!trimmed || /^[-|]{3,}$/.test(trimmed) || trimmed.includes("---")) return;
+    const report = trimmed.match(/((?:output\/)?[\w.-]+\.html?)/i);
+    if (!nightingale && /使用方式|复制上方代码/.test(trimmed) && !report) return;
+    if (/^\**\s*使用方式\**$/.test(trimmed)) return;
+    if (report && /使用方式|另存为|复制上方|浏览器打开/.test(trimmed)) { html += `<p>结果详情请查看 HTML 文件 ${aiFileLink(index, report[1])}</p>`; return; }
+    if (/^#{1,3}\s+/.test(trimmed) || /^[一二三四五六七八九十]+、/.test(trimmed)) html += `<h3>${aiLine(trimmed.replace(/^#+\s+/, ""), index)}</h3>`;
+    else if (trimmed.startsWith("- ")) html += `<div class="ai-item">${aiLine(trimmed.slice(2), index)}</div>`;
+    else html += `<p>${aiLine(trimmed, index)}</p>`;
+  });
+  flushRows();
+  flushCode();
+  box.innerHTML = html;
+}
+  if (nearBottom || !log.dataset.ready) requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+  log.dataset.ready = "1";
+  $("aiStop").disabled = !aiTurns.some((item) => item.pending);
+}
+async function pollAiTurns() { pollAiChat(aiClient, aiTurns, aiSource); }
+async function pollAiChat(client, turns, source) {
+  if (aiPollers.has(client)) return;
+  aiPollers.add(client);
+  try {
+    while (true) {
+      if (aiClient === client) turns = aiTurns;
+      const pending = turns.filter((item) => item.pending && item.id);
+      if (!pending.length) break;
+      for (const item of pending) {
+        try {
+          const body = new URLSearchParams();
+          body.set("id", item.id);
+          body.set("client", client);
+          const data = await api("/api/ai/status", { method:"POST", body });
+          item.steps = (data.progress || []).map((step) => step.source + "：" + step.text).concat(data.steps || []).join("\n\n");
+          if (data.answer && !/^[^：]+暂时没有返回/.test(data.answer)) item.answer = data.answer;
+          if ((data.sources || []).length) item.sources = data.sources.join("、");
+          if (data.status === "running") continue;
+          item.pending = false;
+          item.answer = data.answer || item.answer || "";
+          item.sources = (data.sources || []).join("、");
+          if (data.source && aiClient === client) aiSource = data.source;
+        } catch (error) {
+          item.pending = false;
+          if (!item.answer) item.answer = error.message;
+        }
+      }
+      if (aiClient === client) { saveAiTurns(); drawAiTurns(); }
+      else {
+        try { localStorage.setItem("tracelog-ai-" + client, JSON.stringify(turns.slice(-30))); } catch (error) {}
+        saveAiChat(client, turns, source);
+      }
+      if (!turns.some((item) => item.pending && item.id)) break;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  } finally { aiPollers.delete(client); }
+}
+let aiDeleted = new Set();
+let aiChatRows = [];
+async function saveAiChat(client = aiClient, turns = aiTurns, source = aiSource) {
+  if (!client || aiDeleted.has(client)) return;
+  const body = new URLSearchParams();
+  body.set("action", "save");
+  body.set("id", client);
+  body.set("turns", JSON.stringify(turns));
+  body.set("context", JSON.stringify({route: source || ""}));
+  try { await api("/api/ai/chats", { method:"POST", body }); } catch (error) {}
+}
+async function changeAiChat(id, action) {
+  if (action === "delete") { aiDeleted.add(id); localStorage.removeItem("tracelog-ai-" + id); }
+  const body = new URLSearchParams();
+  body.set("action", action);
+  body.set("id", id);
+  await api("/api/ai/chats", { method:"POST", body });
+  if (id === aiClient) {
+    aiClient = Math.random().toString(16).slice(2,10) + Date.now().toString(16).slice(-8);
+    localStorage.setItem("tracelog-ai-client", aiClient);
+    aiTurns = [];
+    aiSource = "";
+    $("aiLog").innerHTML = `<div class="ai-empty" id="aiEmpty"><b>开始提问</b>可以直接问告警、机器状态或云上配置。</div>`;
+  }
+  loadAiChats();
+}
+function restoreAiProvider() {
+  const row = aiChatRows.find((item) => item.id === aiClient);
+  const select = $("aiProvider");
+  if (row && row.provider && [...select.options].some((option) => option.value === row.provider && !option.hidden)) select.value = row.provider;
+}
+async function loadAiChats() {
+  const data = await api("/api/ai/chats", { method:"POST", body:new URLSearchParams({action:"list"}) });
+  const chats = data.chats || [];
+  aiChatRows = chats;
+  const providerSelect = $("aiProvider");
+  const channelVisible = (item) => {
+    if (!item.provider) return true;
+    const option = [...providerSelect.options].find((entry) => entry.value === item.provider);
+    return !option || !option.hidden;
+  };
+  const visibleChats = chats.filter(channelVisible);
+  const active = visibleChats.filter((item) => !item.archived);
+  const archived = visibleChats.filter((item) => item.archived);
+  const row = (item) => `<div class="chat-row${item.id === aiClient ? " active" : ""}"><button class="item" data-id="${esc(item.id)}" type="button"><b>${esc(item.title)}</b><small>${esc(item.updated_at)}${item.provider && AI_CHANNELS[item.provider] ? ` · <span class="ai-channel-tag">${AI_CHANNELS[item.provider]}</span>` : ""}</small></button><div class="chat-menu"><button class="more" type="button">⋯</button><div class="chat-pop"><button class="mini" data-act="rename" data-id="${esc(item.id)}" data-title="${esc(item.title)}" type="button">重命名</button><button class="mini" data-act="archive" data-id="${esc(item.id)}" type="button">归档</button><button class="mini" data-act="delete" data-id="${esc(item.id)}" type="button">删除</button></div></div></div>`;
+  $("aiChatList").innerHTML = active.map(row).join("") + (archived.length ? `<details><summary>已归档 ${archived.length}</summary>${archived.map(row).join("")}</details>` : "");
+  $("aiChatList").querySelectorAll(".item").forEach((button) => button.onclick = () => openAiChat(button.dataset.id));
+  $("aiChatList").querySelectorAll(".more").forEach((button) => button.onclick = (event) => { event.stopPropagation(); const pop = button.nextElementSibling; const shown = pop.classList.contains("show"); $("aiChatList").querySelectorAll(".chat-pop").forEach((item) => item.classList.remove("show")); if (shown) return; const rect = button.getBoundingClientRect(); pop.style.top = (rect.bottom + 4) + "px"; pop.style.left = Math.max(8, rect.right - 112) + "px"; pop.classList.add("show"); });
+  $("aiChatList").querySelectorAll(".mini").forEach((button) => button.onclick = async (event) => {
+    event.stopPropagation();
+    if (button.dataset.act === "rename") {
+      openRename(button.dataset.id, button.dataset.title || "");
+      return;
+    }
+    changeAiChat(button.dataset.id, button.dataset.act);
+  });
+  if (aiClient && !visibleChats.some((item) => item.id === aiClient) && active.length) openAiChat(active[0].id);
+}
+function openRename(id, title) { $("aiChatList").querySelectorAll(".chat-pop").forEach((item) => item.classList.remove("show")); $("renameId").value = id; $("renameTitle").value = title; $("renameForm").hidden = false; setTimeout(() => $("renameTitle").focus(), 0); }
+$("renameForm").onsubmit = async (event) => { event.preventDefault(); const id = $("renameId").value; const title = $("renameTitle").value.trim(); if (!title) return; const body = new URLSearchParams(); body.set("action", "rename"); body.set("id", id); body.set("title", title); await api("/api/ai/chats", { method:"POST", body }); $("renameForm").hidden = true; loadAiChats(); };
+async function openAiChat(id) {
+  if (id === aiClient) return;
+  await saveAiChat();
+  const body = new URLSearchParams();
+  body.set("action", "open");
+  body.set("id", id);
+  const data = await api("/api/ai/chats", { method:"POST", body });
+  aiClient = id;
+  localStorage.setItem("tracelog-ai-client", id);
+  aiTurns = data.turns || [];
+  aiSource = (data.context || {}).route || "";
+  saveAiTurns();
+  const log = $("aiLog");
+  delete log.dataset.ready;
+  if (!aiTurns.length) log.innerHTML = `<div class="ai-empty" id="aiEmpty"><b>开始提问</b>可以直接问告警、机器状态或云上配置。</div>`;
+  else drawAiTurns();
+  if (aiTurns.some((item) => item.pending && item.id)) pollAiTurns();
+  await loadAiChats();
+  restoreAiProvider();
+}
+window.addEventListener("beforeunload", () => { if (!aiClient || aiDeleted.has(aiClient)) return; navigator.sendBeacon("/api/ai/chats", new URLSearchParams({action:"save", id:aiClient, turns:JSON.stringify(aiTurns), context:JSON.stringify({route:aiSource || ""})})); });
+try { aiTurns = JSON.parse(localStorage.getItem("tracelog-ai-" + aiClient) || "[]"); } catch (error) { aiTurns = []; }
+drawAiTurns();
+loadAiChats().then(() => restoreAiProvider());
+const AI_CHANNELS = { aliyun: "阿里云", nightingale: "夜莺", vmlog: "日志" };
+const AI_CHANNEL_DESC = { aliyun: "云上配置与资源分析", nightingale: "监控告警与指标诊断", vmlog: "vmlog 日志查询与分析" };
+$("aiNew").onclick = () => {
+  const select = $("aiProvider");
+  const items = Object.keys(AI_CHANNELS).filter((value) => [...select.options].some((option) => option.value === value && !option.hidden));
+  if (!items.length) { alert("没有可用渠道，请先在 config.yaml 启用"); return; }
+  $("aiChannelPick").innerHTML = items.map((value) => `<button type="button" class="ai-channel-card" data-provider="${value}"><b>${AI_CHANNELS[value]}</b><small>${AI_CHANNEL_DESC[value]}</small></button>`).join("");
+  $("aiChannelPick").querySelectorAll("button").forEach((button) => button.onclick = () => createAiChat(button.dataset.provider));
+  $("aiChannelForm").hidden = false;
+};
+async function createAiChat(provider) {
+  $("aiChannelForm").hidden = true;
+  await saveAiChat();
+  const id = Math.random().toString(16).slice(2,10) + Date.now().toString(16).slice(-8);
+  try { await api("/api/ai/chats", { method:"POST", body:new URLSearchParams({action:"create", id, provider}) }); } catch (error) { alert("新建会话失败：" + (error && error.message || "请稍后重试")); return; }
+  aiClient = id;
+  aiTurns = [];
+  aiSource = "";
+  localStorage.setItem("tracelog-ai-client", id);
+  saveAiTurns();
+  const log = $("aiLog");
+  delete log.dataset.ready;
+  log.innerHTML = `<div class="ai-empty" id="aiEmpty"><b>开始提问</b>可以直接问告警、机器状态或云上配置。</div>`;
+  $("aiProvider").value = provider;
+  await loadAiChats();
+  restoreAiProvider();
+  $("aiMessage").focus();
+}
+if (aiTurns.some((item) => item.pending)) pollAiTurns();
+$("aiStop").onclick = () => { if (window.aiStopController) { window.aiPaused = true; window.aiStopController.abort("paused"); } };
+$("aiForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const message = $("aiMessage").value.trim();
+  const images = aiImages.slice(0, 4);
+  if (!message && !images.length) return;
+  const log = $("aiLog");
+  const empty = $("aiEmpty");
+  if (empty) empty.remove();
+  const turn = { id:"", question: message || "请看这张图片", answer:"", steps:"", sources:"", pending:true, images: images.map((item) => ({data:item.data})) };
+  aiTurns.push(turn);
+  saveAiTurns();
+  drawAiTurns();
+  $("aiMessage").value = "";
+  aiImages = [];
+  drawAiShots();
+  fitAiBox();
+  const controller = new AbortController();
+  window.aiStopController = controller;
+  try {
+    const body = new URLSearchParams();
+    body.set("message", message);
+    body.set("source", $("aiProvider").value);
+    body.set("client", aiClient);
+    const recent = [...aiTurns].reverse().find((item) => item.answer && !item.pending);
+    if (recent) body.set("recent", JSON.stringify({answer: String(recent.answer).slice(-1500)}));
+    if (images.length) body.set("images", JSON.stringify(images.map((item) => ({name:item.name, data:item.data}))));
+    let res;
+    try { res = await fetch("/api/ai/ask", { method:"POST", body, signal: controller.signal }); }
+    catch (error) { if (error.name === "AbortError") throw error; throw new Error("网络请求失败，请重试"); }
+    const payload = await res.json();
+    if (!res.ok || payload.error) throw new Error(payload.error || "请求失败");
+    turn.id = payload.id || "";
+    if (payload.status !== "running") {
+      turn.pending = false;
+      turn.answer = payload.answer || "";
+      turn.sources = (payload.sources || []).join("、");
+    }
+    if (payload.source) aiSource = payload.source;
+    saveAiTurns();
+    drawAiTurns();
+    if (turn.pending) pollAiTurns();
+  } catch (error) {
+    if (window.aiPaused && turn.id) {
+      window.aiPaused = false;
+      saveAiTurns();
+      drawAiTurns();
+      pollAiTurns();
+      return;
+    }
+    turn.pending = false;
+    turn.answer = error.message;
+    saveAiTurns();
+    drawAiTurns();
+  } finally {
+    window.aiStopController = null;
+  }
+};
+let aiImages = [];
+function drawAiShots() {
+  $("aiShots").innerHTML = aiImages.map((item, index) => `<div class="ai-shot"><img src="${item.data}" alt=""><button type="button" data-index="${index}">×</button></div>`).join("");
+  $("aiShots").querySelectorAll("button").forEach((button) => button.onclick = () => { aiImages.splice(Number(button.dataset.index), 1); drawAiShots(); updateAiButton(); });
+}
+function shrinkImage(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const image = new Image();
+      image.onload = () => {
+        const scale = Math.min(1, 1600 / image.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+        resolve({name:(file.name || "image").replace(/\.[^.]+$/, "") + ".jpg", data:canvas.toDataURL("image/jpeg", 0.82)});
+      };
+      image.onerror = () => resolve(null);
+      image.src = reader.result;
+    };
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(file);
+  });
+}
+async function addAiImages(files) {
+  for (const file of [...files].filter((item) => item.type.startsWith("image/"))) {
+    if (aiImages.length >= 4) break;
+    const image = await shrinkImage(file);
+    if (image) aiImages.push(image);
+  }
+  drawAiShots();
+  updateAiButton();
+}
+$("aiMessage").addEventListener("paste", (event) => {
+  const files = [...(event.clipboardData && event.clipboardData.items || [])].filter((item) => item.type.startsWith("image/")).map((item) => item.getAsFile()).filter(Boolean);
+  if (!files.length) return;
+  event.preventDefault();
+  addAiImages(files);
+});
+function updateAiButton() {
+  const last = [...aiTurns].reverse().find((item) => item.question);
+  $("aiSend").textContent = $("aiMessage").value.trim() || aiImages.length || !last ? "发送" : "继续";
+}
+function fitAiBox() {
+  const box = $("aiMessage");
+  box.style.height = "84px";
+  box.style.height = Math.min(180, Math.max(84, box.scrollHeight)) + "px";
+}
+$("aiMessage").addEventListener("input", () => { updateAiButton(); fitAiBox(); });
+$("aiForm").addEventListener("submit", async (event) => {
+  if ($("aiSend").textContent !== "继续") return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  const last = [...aiTurns].reverse().find((item) => item.question);
+  if (!last) return;
+  $("aiMessage").value = "请继续回答上一个问题：" + last.question;
+  $("aiForm").requestSubmit();
+}, true);
+updateAiButton();
+fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } });
 </script></body></html>

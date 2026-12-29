@@ -1,6 +1,8 @@
 import marshal
 import threading
 import re
+import time
+import secrets
 from pathlib import Path
 
 _backup = Path(__file__).with_name("app.cpython-314.pyc.bak")
@@ -172,11 +174,12 @@ def init_db():
                 )
                 """
             )
-            for column in ("can_use_datasource", "can_use_report"):
+            for column in ("can_use_datasource", "can_use_report", "can_use_ai"):
                 cur.execute("SHOW COLUMNS FROM accounts LIKE %s", (column,))
                 if not cur.fetchone():
                     cur.execute("ALTER TABLE accounts ADD COLUMN " + column + " TINYINT NOT NULL DEFAULT 0")
             ensure_data_sources(cur)
+            ensure_ai_chats(cur)
 
             cur.execute(
                 """
@@ -240,8 +243,8 @@ def ensure_anonymous_account(cur):
         return
     cur.execute(
         """
-        INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report)
-        VALUES (%s,%s,%s,0,0,0,0)
+        INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report, can_use_ai)
+        VALUES (%s,%s,%s,0,0,0,0,0)
         """,
         ("anonymous", hash_password(secrets.token_hex(24)), datetime.now()),
     )
@@ -506,7 +509,7 @@ def handle_saved_stats(self, action):
 
 
 def ensure_account_flags(cur):
-    for column in ("can_use_datasource", "can_use_report"):
+    for column in ("can_use_datasource", "can_use_report", "can_use_ai"):
         cur.execute("SHOW COLUMNS FROM accounts LIKE %s", (column,))
         if not cur.fetchone():
             cur.execute("ALTER TABLE accounts ADD COLUMN " + column + " TINYINT NOT NULL DEFAULT 0")
@@ -517,7 +520,7 @@ def account_flags(username):
         with conn.cursor() as cur:
             ensure_account_flags(cur)
             cur.execute(
-                "SELECT is_admin, can_create_project, can_use_datasource, can_use_report FROM accounts WHERE username=%s",
+                "SELECT is_admin, can_create_project, can_use_datasource, can_use_report, can_use_ai FROM accounts WHERE username=%s",
                 (username,),
             )
             return cur.fetchone() or {}
@@ -553,10 +556,10 @@ def save_user_access(cur, username, form):
     cur.execute(
         """
         UPDATE accounts
-        SET can_create_project=%s, can_use_datasource=%s, can_use_report=%s
+        SET can_create_project=%s, can_use_datasource=%s, can_use_report=%s, can_use_ai=%s
         WHERE username=%s
         """,
-        (flag_on(form, "canCreateProject"), flag_on(form, "canDataSource"), flag_on(form, "canReport"), username),
+        (flag_on(form, "canCreateProject"), flag_on(form, "canDataSource"), flag_on(form, "canReport"), flag_on(form, "canAi"), username),
     )
 
 
@@ -573,6 +576,11 @@ def handle_me(self):
         "canCreateProject": admin or bool(row.get("can_create_project")),
         "canDataSource": admin or bool(row.get("can_use_datasource")),
         "canReport": admin or bool(row.get("can_use_report")),
+        "canAi": admin or bool(row.get("can_use_ai")),
+        "aiAliyun": _ai_enabled("aliyun"),
+        "aiNightingale": _ai_enabled("nightingale"),
+        "aiCustom": _ai_enabled("custom"),
+        "aiVmlog": _ai_enabled("custom") and _mcp_enabled("vmlog"),
     })
 
 
@@ -587,7 +595,7 @@ def handle_users_get(self):
                 ensure_account_flags(cur)
                 cur.execute(
                     """
-                    SELECT a.id, a.username, a.created_at, a.is_admin, a.can_create_project, a.can_use_datasource, a.can_use_report,
+                    SELECT a.id, a.username, a.created_at, a.is_admin, a.can_create_project, a.can_use_datasource, a.can_use_report, a.can_use_ai,
                            (SELECT GROUP_CONCAT(project_id) FROM user_projects WHERE username=a.username) AS project_ids,
                            (SELECT GROUP_CONCAT(source_id) FROM user_data_sources WHERE username=a.username) AS data_source_ids
                     FROM accounts a ORDER BY a.id
@@ -649,10 +657,10 @@ def handle_user_create(self):
                 ensure_account_flags(cur)
                 cur.execute(
                     """
-                    INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report)
-                    VALUES (%s,%s,%s,0,%s,%s,%s)
+                    INSERT INTO accounts (username, password_hash, created_at, is_admin, can_create_project, can_use_datasource, can_use_report, can_use_ai)
+                    VALUES (%s,%s,%s,0,%s,%s,%s,%s)
                     """,
-                    (username, hash_password(password), datetime.now(), flag_on(form, "canCreateProject"), flag_on(form, "canDataSource"), flag_on(form, "canReport")),
+                    (username, hash_password(password), datetime.now(), flag_on(form, "canCreateProject"), flag_on(form, "canDataSource"), flag_on(form, "canReport"), flag_on(form, "canAi")),
                 )
                 save_user_access(cur, username, form)
         self._json(200, {"ok": True})
@@ -2118,6 +2126,16 @@ def Handler_do_POST(self):
         return handle_alert_reports(self, "delete")
     if path == "/api/alert-reports":
         return handle_alert_reports(self, "save")
+    if path == "/api/ai/ask":
+        return handle_ai_ask(self)
+    if path == "/api/ai/status":
+        return handle_ai_status(self)
+    if path == "/api/ai/chats":
+        return handle_ai_chats(self)
+    if path == "/api/ai/file":
+        return handle_ai_file(self)
+    if path == "/api/ai/prompt":
+        return handle_ai_prompt(self)
     return _orig_do_post(self)
 
 
@@ -2192,6 +2210,9 @@ _AUDIT_ACTIONS = {
     ("POST", "/api/alert-reports"): "保存告警报表",
     ("POST", "/api/alert-reports/delete"): "删除告警报表",
     ("POST", "/api/alert-reports/list"): "查看告警报表",
+    ("POST", "/api/ai/ask"): "使用AI能力",
+    ("POST", "/api/ai/status"): "查看AI回复",
+    ("POST", "/api/ai/chats"): "查看AI会话",
     ("POST", "/api/hosts"): "查看主机",
     ("POST", "/api/new-api-stats"): "查询新增接口",
     ("GET", "/api/home"): "查看首页",
@@ -2568,6 +2589,1517 @@ def Handler_do_GET(self):
 
 
 Handler.do_GET = Handler_do_GET
+
+_AI_SESSIONS = {}
+_AI_TASKS = {}
+_AI_CLOUD = ("ecs", "ack", "slb", "rds", "pod", "k8s", "kubernetes", "容器", "安全组", "账单", "云上", "阿里云", "规格", "磁盘", "限流", "负载均衡")
+_AI_MONITOR = ("告警", "指标", "失联", "仪表盘", "promql", "夜莺", "cpu", "内存", "磁盘使用", "监控", "pod", "k8s", "kubernetes", "容器")
+_AI_COMMANDS = ("帮我", "请你", "请把", "请重启", "请删除", "执行命令", "立刻", "马上", "重启一下", "删除一下", "修改规则", "关闭告警", "扩容", "缩容", "释放")
+
+
+def _ai_is_command(message):
+    text = message or ""
+    if not any(word in text for word in _AI_COMMANDS):
+        return False
+    asking = ("哪些", "哪个", "什么", "为什么", "是否", "多少", "几次", "吗", "有没有", "发生", "昨天", "最近")
+    return not any(word in text for word in asking)
+
+
+def _ai_value(text):
+    value = (text or "").strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in ("\"", "'"):
+        value = value[1:-1]
+    return value
+
+
+def _ai_config():
+    result = {}
+    section = ""
+    name = ""
+    path = Path(__file__).with_name("config.yaml")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except Exception:
+        lines = []
+    for raw in lines:
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        indent = len(raw) - len(raw.lstrip(" "))
+        key, separator, value = raw.strip().partition(":")
+        if not separator:
+            continue
+        if indent == 0:
+            section = key
+            name = ""
+            continue
+        if section != "ai":
+            continue
+        if indent == 2:
+            name = key
+            result.setdefault(name, {})
+            continue
+        if indent == 4 and name:
+            result[name][key] = _ai_value(value)
+    return result
+
+
+def _ai_setting(name):
+    CFG["ai"] = _ai_config()
+    value = (CFG.get("ai") or {}).get(name) or {}
+    return value if isinstance(value, dict) else {}
+
+
+def _ai_enabled(name):
+    value = _ai_setting(name)
+    return str(value.get("enabled") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _ai_route(message, previous):
+    if previous in ("aliyun", "nightingale", "custom", "vmlog"):
+        return [previous]
+    enabled = [item for item in ("aliyun", "nightingale") if _ai_enabled(item)]
+    return enabled or ["aliyun"]
+
+
+def _ai_http(url, payload, headers, timeout=900, on_text=None, method="POST", raw=None):
+    import json as json_lib
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    data = raw if raw is not None else json_lib.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    request = Request(url, data=None if method == "GET" else data, headers=headers, method=method)
+    chunks = []
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            while True:
+                chunk = response.read(4096)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+                if on_text:
+                    on_text(b"".join(chunks).decode("utf-8", errors="replace"))
+            raw = b"".join(chunks).decode("utf-8", errors="replace")
+    except TimeoutError:
+        if not chunks:
+            raise ValueError("等待超时")
+        raw = b"".join(chunks).decode("utf-8", errors="replace")
+    except HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace").strip().replace("\n", " ")
+        raise ValueError("%s：%s" % (exc.code, detail[:180] or exc.reason))
+    try:
+        return json_lib.loads(raw) if raw else {}
+    except Exception:
+        return {"content": raw[:200000]}
+
+
+def _aliyun_sign(method, path, query, headers, body):
+    import hashlib
+    import hmac
+    from urllib.parse import quote
+    setting = _ai_setting("aliyun")
+    secret = str(setting.get("access_key_secret") or "")
+    canonical_headers = "".join("%s:%s\n" % (key, headers[key]) for key in sorted(headers) if key.startswith("x-acs-"))
+    signed = ";".join(key for key in sorted(headers) if key.startswith("x-acs-"))
+    canonical_query = "&".join("%s=%s" % (quote(str(key), safe="-_.~"), quote(str(query[key]), safe="-_.~")) for key in sorted(query))
+    hashed = hashlib.sha256(body).hexdigest()
+    canonical = "\n".join([method, path, canonical_query, canonical_headers, signed, hashed])
+    string_to_sign = "ACS3-HMAC-SHA256\n" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    signature = hmac.new(secret.encode("utf-8"), string_to_sign.encode("utf-8"), hashlib.sha256).hexdigest()
+    headers["Authorization"] = "ACS3-HMAC-SHA256 Credential=%s,SignedHeaders=%s,Signature=%s" % (
+        setting.get("access_key_id") or "", signed, signature,
+    )
+
+
+def _aliyun_call(action, path, payload, on_text=None, method="POST", query=None):
+    import json as json_lib
+    from datetime import datetime, timezone
+    setting = _ai_setting("aliyun")
+    host = str(setting.get("endpoint") or "openagent.cn-hangzhou.aliyuncs.com").strip()
+    query = query or {}
+    body = b"" if method == "GET" else json_lib.dumps(payload or {}, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    import hashlib
+    headers = {
+        "host": host,
+        "content-type": "application/json; charset=utf-8",
+        "x-acs-content-sha256": hashlib.sha256(body).hexdigest(),
+        "x-acs-action": action,
+        "x-acs-version": "2026-08-01",
+        "x-acs-date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "x-acs-signature-nonce": secrets.token_hex(16),
+    }
+    _aliyun_sign(method, path, query, headers, body)
+    from urllib.parse import quote
+    suffix = ""
+    if query:
+        suffix = "?" + "&".join("%s=%s" % (quote(str(key), safe="-_.~"), quote(str(query[key]), safe="-_.~")) for key in sorted(query))
+    return _ai_http("https://" + host + path + suffix, payload, headers, on_text=on_text, method=method, raw=body)
+
+
+def _ai_owner(username, client):
+    value = "".join(ch for ch in str(client or "") if ch.isalnum())[:32]
+    return username + ":" + (value or "default")
+
+
+def _ai_state(username, client):
+    owner = _ai_owner(username, client)
+    state = _AI_SESSIONS.get(owner)
+    if isinstance(state, dict) and state.get("loaded"):
+        return state
+    saved = {}
+    chat_id = "".join(ch for ch in str(client or "") if ch.isalnum())[:32]
+    if chat_id:
+        try:
+            _, saved = _ai_chat_load(username, chat_id)
+        except Exception:
+            saved = {}
+    if not isinstance(saved, dict):
+        saved = {}
+    if isinstance(state, dict):
+        for key, value in state.items():
+            if value not in ("", None, {}, []):
+                saved[key] = value
+    saved["loaded"] = True
+    _AI_SESSIONS[owner] = saved
+    return saved
+
+
+def _ai_state_save(username, client):
+    import json as json_lib
+    chat_id = "".join(ch for ch in str(client or "") if ch.isalnum())[:32]
+    state = _AI_SESSIONS.get(_ai_owner(username, client))
+    if not chat_id or not isinstance(state, dict):
+        return
+    kept = {key: state.get(key) for key in ("route", "aliyun", "nightingale", "aliyun_prompt", "custom_history", "provider") if state.get(key)}
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_chats(cur)
+            cur.execute("SELECT title, turns_json FROM ai_chats WHERE id=%s AND username=%s", (chat_id, username))
+            row = cur.fetchone()
+            if not row:
+                return
+            cur.execute(
+                "UPDATE ai_chats SET context_json=%s, updated_at=%s WHERE id=%s AND username=%s",
+                (json_lib.dumps(kept, ensure_ascii=False), datetime.now(), chat_id, username),
+            )
+
+def _ai_images(images):
+    import base64
+    kept = []
+    for item in images or []:
+        if not isinstance(item, dict):
+            continue
+        data = str(item.get("data") or "")
+        if not data.startswith("data:image/"):
+            continue
+        header, _, encoded = data.partition(",")
+        mime = header[5:].split(";")[0].strip().lower() or "image/jpeg"
+        ext = {"image/jpeg": "jpg", "image/jpg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif"}.get(mime, "jpg")
+        try:
+            raw = base64.b64decode(encoded, validate=False)
+        except Exception:
+            continue
+        if not raw or len(raw) > 4 * 1024 * 1024:
+            continue
+        name = str(item.get("name") or ("image." + ext)).strip() or ("image." + ext)
+        kept.append({"name": name[:80], "mime": mime, "ext": ext, "bytes": raw})
+        if len(kept) >= 4:
+            break
+    return kept
+
+
+def _aliyun_upload(session_id, image):
+    created = _aliyun_call(
+        "CreateAttachmentsUploadTask",
+        "/openapi/v1/agent/sessions/%s/attachments/upload-tasks" % session_id,
+        {"sourceName": image["name"], "fileExtension": image["ext"]},
+    )
+    data = created.get("data") if isinstance(created.get("data"), dict) else created
+    file_id = str(data.get("fileId") or "").strip()
+    upload_url = str(data.get("uploadUrl") or "").strip()
+    fields = data.get("formFields") if isinstance(data.get("formFields"), dict) else {}
+    if not file_id or not upload_url:
+        raise ValueError("阿里云没有返回图片上传地址")
+    boundary = "----TraceLog" + secrets.token_hex(12)
+    chunks = []
+    for key, value in fields.items():
+        chunks.append(("--%s\r\nContent-Disposition: form-data; name=\"%s\"\r\n\r\n%s\r\n" % (boundary, key, value)).encode("utf-8"))
+    chunks.append(("--%s\r\nContent-Disposition: form-data; name=\"file\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n" % (boundary, image["name"], image["mime"])).encode("utf-8"))
+    chunks.append(image["bytes"])
+    chunks.append(("\r\n--%s--\r\n" % boundary).encode("utf-8"))
+    body = b"".join(chunks)
+    _ai_http(upload_url, None, {"Content-Type": "multipart/form-data; boundary=" + boundary}, timeout=120, raw=body)
+    finished = _aliyun_call(
+        "FinishAttachmentsUploadTask",
+        "/openapi/v1/agent/sessions/%s/attachments/upload-tasks/%s/finish" % (session_id, file_id),
+        {},
+        method="PUT",
+    )
+    done = finished.get("data") if isinstance(finished.get("data"), dict) else finished
+    return {"fileId": file_id, "sourceName": image["name"], "fileExtension": image["ext"], "workspacePath": str(done.get("workspacePath") or "")}
+
+
+def ask_aliyun(username, message, progress=None, client="", images=None):
+    setting = _ai_setting("aliyun")
+    if not _ai_enabled("aliyun"):
+        raise ValueError("阿里云还没有启用")
+    if not str(setting.get("access_key_id") or "").strip() or not str(setting.get("access_key_secret") or "").strip():
+        raise ValueError("请先在 config.yaml 填写阿里云 AccessKey")
+    state = _ai_state(username, client)
+    session_id = str(state.get("aliyun") or "").strip()
+    result = {}
+
+    def _note(text, raw=""):
+        if progress:
+            progress(str(raw) + "\ndata: " + __import__("json").dumps({"type": "REASONING", "delta": "\n" + text}, ensure_ascii=False))
+    for attempt in (1, 2):
+        if not session_id:
+            created = _aliyun_call("CreateSession", "/openapi/v1/agent/sessions", {"title": "TraceLog"})
+            session_id = str(((created.get("data") or {}).get("sessionId") or created.get("sessionId") or "")).strip()
+            if not session_id:
+                raise ValueError("阿里云没有返回会话")
+            state["aliyun"] = session_id
+            state["aliyun_new"] = True
+            _ai_state_save(username, client)
+        try:
+            before = ""
+            try:
+                before = _aliyun_saved_answer(session_id)
+            except Exception:
+                before = ""
+            content = message
+            prompt = _ai_prompt(username, "aliyun")
+            fresh = state.pop("aliyun_new", False)
+            if prompt and (fresh or state.get("aliyun_prompt") != prompt):
+                content = "请遵守以下要求：\n" + prompt + "\n\n用户问题：" + message
+                state["aliyun_prompt"] = prompt
+            payload = {"type": "MESSAGE", "content": content}
+            if images:
+                payload["attachments"] = [_aliyun_upload(session_id, image) for image in images]
+            result = _aliyun_call("SendMessage", "/openapi/v1/agent/sessions/%s/messages" % session_id, payload, on_text=progress)
+            break
+        except ValueError as exc:
+            if "等待超时" in str(exc):
+                waited = _aliyun_wait_answer(session_id, before, _note)
+                if waited:
+                    return {"answer": waited, "steps": ""}
+            if attempt == 1 and ("Session.NotIdle" in str(exc) or "InvalidSession" in str(exc) or "NotFound" in str(exc)):
+                session_id = ""
+                state.pop("aliyun", None)
+                state.pop("aliyun_prompt", None)
+                _ai_state_save(username, client)
+                continue
+            raise
+    raw_text = str(result.get("content") or "")
+    parsed = _aliyun_parts(raw_text)
+    answer = parsed["answer"]
+    steps = parsed["steps"]
+    complete = "[DONE]" in raw_text or "_END" in raw_text or "FINISHED" in raw_text.upper()
+    if not complete or not answer:
+        waited = _aliyun_wait_answer(session_id, before, lambda text: _note(text, raw_text))
+        if waited and len(waited) >= len(answer):
+            answer = waited
+    if not answer:
+        try:
+            answer = _aliyun_saved_answer(session_id, before)
+        except Exception:
+            answer = ""
+    answer = answer or "阿里云已收到，但没有返回可读内容。"
+    return {"answer": answer, "steps": steps}
+
+
+def _aliyun_parts(raw):
+    import json as json_lib
+    answer = []
+    steps = []
+    for line in str(raw or "").splitlines():
+        line = line.strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if not payload or payload == "[DONE]":
+            continue
+        try:
+            event = json_lib.loads(payload)
+        except Exception:
+            continue
+        kind = str(event.get("type") or "")
+        delta = event.get("delta")
+        if delta is None:
+            delta = event.get("content") or event.get("text") or ""
+        if isinstance(delta, (dict, list)):
+            delta = json_lib.dumps(delta, ensure_ascii=False)
+        delta = str(delta or "")
+        if not delta:
+            continue
+        if "REASONING" in kind or kind in ("THINKING_MESSAGE_CONTENT", "THOUGHT_MESSAGE_CONTENT"):
+            steps.append(delta)
+        elif kind.endswith("_CONTENT") or kind in ("TEXT_MESSAGE_CONTENT", "ASSISTANT_MESSAGE_CONTENT", "MESSAGE"):
+            answer.append(delta)
+    return {"answer": "".join(answer).strip()[:200000], "steps": "".join(steps).strip()[:8000]}
+
+
+def _aliyun_session_status(session_id):
+    try:
+        result = _aliyun_call("GetSession", "/openapi/v1/agent/sessions/%s" % session_id, None, method="GET")
+    except Exception:
+        return ""
+    data = result.get("data") if isinstance(result.get("data"), dict) else {}
+    return str(data.get("status") or "").upper()
+
+
+def _aliyun_saved_answer(session_id, previous=""):
+    result = _aliyun_call("ListMessages", "/openapi/v1/agent/sessions/%s/messages" % session_id, None, method="GET", query={"maxResults": "100"})
+    data = result.get("data") if isinstance(result.get("data"), dict) else result
+    items = data.get("timeline") or data.get("items") or data.get("messages") or []
+    for item in reversed(items):
+        if not isinstance(item, dict):
+            continue
+        message = item.get("message") if isinstance(item.get("message"), dict) else item
+        role = str(message.get("role") or message.get("type") or "").lower()
+        if role and role not in ("assistant", "agent", "ai"):
+            continue
+        text = _ai_text(message.get("content") or message.get("text") or message.get("message"))
+        if text and text != previous:
+            return text[:200000]
+    return ""
+
+
+def _aliyun_wait_answer(session_id, previous="", note=None):
+    import time
+    started = time.time()
+    misses = 0
+    for _ in range(60):
+        status = _aliyun_session_status(session_id)
+        running = bool(status) and status not in ("IDLE", "FAILED", "ERROR", "CANCELED", "CANCELLED")
+        if not running:
+            try:
+                text = _aliyun_saved_answer(session_id, previous)
+            except Exception:
+                text = ""
+            if text:
+                return text
+            misses += 1
+            if misses >= 4:
+                return ""
+        if note:
+            note("阿里云仍在分析中（已等待 %d 秒）…" % int(time.time() - started))
+        time.sleep(15)
+    return ""
+
+
+def _ai_text(value):
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, list):
+        return "\n".join(item for item in (_ai_text(item) for item in value) if item).strip()
+    if isinstance(value, dict):
+        for key in ("text", "content", "message", "answer"):
+            found = _ai_text(value.get(key))
+            if found:
+                return found
+        for key in ("parts", "artifacts", "messages", "data", "task", "status"):
+            found = _ai_text(value.get(key))
+            if found:
+                return found
+    return ""
+
+
+def _nightingale_task(result):
+    if not isinstance(result, dict):
+        return {}
+    task = result.get("task")
+    if isinstance(task, dict):
+        return task
+    if isinstance(result.get("result"), dict):
+        return _nightingale_task(result["result"])
+    if isinstance(result.get("status"), dict) and (result.get("id") or result.get("artifacts")):
+        return result
+    return {}
+
+
+def _nightingale_state(result):
+    status = _nightingale_task(result).get("status")
+    return str((status or {}).get("state") or "").lower() if isinstance(status, dict) else ""
+
+
+def _nightingale_terminal(state):
+    state = str(state or "").lower()
+    return any(word in state for word in ("completed", "failed", "canceled", "cancelled", "rejected", "input-required", "auth-required"))
+
+
+def _nightingale_get_task(base, token, task_id):
+    headers = {"X-User-Token": token}
+    try:
+        reply = _ai_http(base + "/a2a/tasks/" + task_id, None, headers, timeout=60, method="GET")
+    except Exception:
+        payload = {"jsonrpc": "2.0", "id": secrets.token_hex(4), "method": "tasks/get", "params": {"id": task_id}}
+        reply = _ai_http(base + "/a2a", payload, dict(headers, **{"Content-Type": "application/json"}), timeout=60)
+    if isinstance(reply, dict) and isinstance(reply.get("result"), dict):
+        reply = reply["result"]
+    if isinstance(reply, dict) and "task" not in reply and isinstance(reply.get("status"), dict):
+        reply = {"task": reply}
+    return reply if isinstance(reply, dict) else {}
+
+
+def _nightingale_wait(base, token, result, progress=None):
+    task_id = str(_nightingale_task(result).get("id") or "").strip()
+    if not task_id:
+        return result
+    if not _nightingale_state(result) and _nightingale_parts(result)["answer"]:
+        return result
+    started = time.time()
+    misses = 0
+    while time.time() - started < 900:
+        state = _nightingale_state(result)
+        if state and _nightingale_terminal(state):
+            break
+        time.sleep(15)
+        try:
+            latest = _nightingale_get_task(base, token, task_id)
+        except Exception:
+            misses += 1
+            if misses >= 3:
+                break
+            continue
+        if _nightingale_task(latest):
+            misses = 0
+            result = latest
+            if progress:
+                parsed = _nightingale_parts(result)
+                partial = parsed["answer"] or parsed["steps"]
+                progress(("夜莺正在分析中（已等待 %d 秒）…\n" % int(time.time() - started)) + partial[-3500:])
+        else:
+            misses += 1
+            if misses >= 3:
+                break
+    return result
+
+
+def _nightingale_incomplete(answer, result):
+    text = answer or ""
+    lowered = text.lower()
+    if "max iterations reached" in lowered or "analysis incomplete" in lowered or "达到最大迭代" in text or "分析未完成" in text:
+        return True
+    if "<html" in lowered and "</html>" not in lowered:
+        return True
+    state = _nightingale_state(result)
+    if state and not _nightingale_terminal(state):
+        return True
+    return False
+
+
+def ask_nightingale(username, message, progress=None, client="", images=None):
+    setting = _ai_setting("nightingale")
+    if not _ai_enabled("nightingale"):
+        raise ValueError("夜莺还没有启用")
+    base = str(setting.get("base_url") or "").strip().rstrip("/")
+    token = str(setting.get("token") or "").strip()
+    if not base or not token:
+        raise ValueError("请先在 config.yaml 填写夜莺地址和 token")
+    state = _ai_state(username, client)
+    saved = state.get("nightingale") if isinstance(state.get("nightingale"), dict) else {}
+    context_id = str(saved.get("context") or "").strip()
+    chat_id = str(saved.get("chat") or "").strip()
+    content = message
+    prompt = _ai_prompt(username, "nightingale")
+    if prompt and saved.get("prompt") != prompt:
+        content = "请遵守以下要求：\n" + prompt + "\n\n用户问题：" + message
+        saved["prompt"] = prompt
+    payload = {
+        "message": {"messageId": secrets.token_hex(8), "role": "ROLE_USER", "parts": [{"text": content}] + [{"kind": "file", "file": {"name": image["name"], "mimeType": image["mime"], "bytes": __import__("base64").b64encode(image["bytes"]).decode("ascii")}} for image in (images or [])]},
+        "metadata": {"lang": "zh_CN"},
+    }
+    if context_id:
+        payload["message"]["contextId"] = context_id
+    if chat_id:
+        payload["metadata"]["n9e.chat_id"] = chat_id
+    headers = {"Content-Type": "application/json", "X-User-Token": token}
+    result = _ai_http(base + "/a2a/message:send", payload, headers, on_text=progress)
+    result = _nightingale_wait(base, token, result, progress)
+    task = result.get("task") if isinstance(result, dict) else {}
+    returned_context = str((task or {}).get("contextId") or "").strip()
+    returned_chat = str(((task or {}).get("metadata") or {}).get("n9e.chat_id") or "").strip()
+    context_id = returned_context or context_id
+    chat_id = returned_chat or chat_id
+    if context_id or chat_id or saved.get("prompt"):
+        state["nightingale"] = {"context": context_id, "chat": chat_id, "prompt": saved.get("prompt") or ""}
+        _ai_state_save(username, client)
+    parsed = _nightingale_parts(result)
+    answer = parsed["answer"]
+    steps = parsed["steps"]
+    rounds = 0
+    while rounds < 2 and _nightingale_incomplete(answer, result):
+        rounds += 1
+        if progress:
+            progress("夜莺的回答不完整，正在自动继续补全（第 %d 次）…" % rounds)
+        follow = {
+            "message": {"messageId": secrets.token_hex(8), "role": "ROLE_USER", "parts": [{"text": "继续刚才未完成的回答，从中断处接着输出完整内容，不要重复已输出的部分，直到给出完整结论。"}]},
+            "metadata": {"lang": "zh_CN"},
+        }
+        if context_id:
+            follow["message"]["contextId"] = context_id
+        if chat_id:
+            follow["metadata"]["n9e.chat_id"] = chat_id
+        try:
+            more = _ai_http(base + "/a2a/message:send", follow, headers, on_text=progress)
+        except Exception:
+            break
+        more = _nightingale_wait(base, token, more, progress)
+        more_task = more.get("task") if isinstance(more, dict) else {}
+        context_id = str((more_task or {}).get("contextId") or "").strip() or context_id
+        chat_id = str(((more_task or {}).get("metadata") or {}).get("n9e.chat_id") or "").strip() or chat_id
+        more_parsed = _nightingale_parts(more)
+        if not more_parsed["answer"]:
+            break
+        answer = _nightingale_merge([answer, more_parsed["answer"]])
+        if more_parsed["steps"]:
+            steps = (steps + "\n\n" + more_parsed["steps"]).strip()
+        result = more
+    if context_id or chat_id:
+        state["nightingale"] = {"context": context_id, "chat": chat_id, "prompt": saved.get("prompt") or ""}
+        _ai_state_save(username, client)
+    answer = answer or "夜莺已收到，但没有返回可读内容。"
+    return {"answer": answer[:200000], "steps": steps[:8000]}
+
+
+def _nightingale_parts(result):
+    task = result.get("task") if isinstance(result, dict) else {}
+    artifacts = task.get("artifacts") if isinstance(task, dict) else []
+    thoughts = []
+    answers = []
+    for artifact in artifacts or []:
+        if not isinstance(artifact, dict):
+            continue
+        meta = artifact.get("metadata") if isinstance(artifact.get("metadata"), dict) else {}
+        kind = str(artifact.get("name") or meta.get("type") or meta.get("kind") or "").lower()
+        artifact_thought = kind in ("thought", "thinking", "reasoning", "plan") or meta.get("thought") in (True, "true") or meta.get("adk_thought") in (True, "true")
+        thought_parts = []
+        answer_parts = []
+        for part in artifact.get("parts") or []:
+            part = part if isinstance(part, dict) else {}
+            text = str(part.get("text") or "")
+            if not text.strip():
+                continue
+            pmeta = part.get("metadata") if isinstance(part.get("metadata"), dict) else {}
+            if artifact_thought or pmeta.get("thought") in (True, "true") or pmeta.get("adk_thought") in (True, "true"):
+                thought_parts.append(text)
+            else:
+                answer_parts.append(text)
+        if thought_parts:
+            thoughts.append("".join(thought_parts).strip())
+        if answer_parts:
+            answers.append("".join(answer_parts).strip())
+    if not answers and not thoughts:
+        return {"answer": _ai_text(result), "steps": ""}
+    history = task.get("history") if isinstance(task, dict) else []
+    for message in history or []:
+        if not isinstance(message, dict):
+            continue
+        role = str(message.get("role") or "").lower()
+        if "user" in role:
+            continue
+        texts = []
+        for part in message.get("parts") or []:
+            part = part if isinstance(part, dict) else {}
+            text = str(part.get("text") or "")
+            if not text.strip():
+                continue
+            pmeta = part.get("metadata") if isinstance(part.get("metadata"), dict) else {}
+            if pmeta.get("thought") in (True, "true") or pmeta.get("adk_thought") in (True, "true"):
+                thoughts.append(text.strip())
+            else:
+                texts.append(text)
+        text = "".join(texts).strip()
+        if text:
+            answers.append(text)
+    status = task.get("status") if isinstance(task, dict) else {}
+    message = status.get("message") if isinstance(status, dict) else {}
+    if isinstance(message, dict):
+        text = "".join(str((part or {}).get("text") or "") for part in message.get("parts") or []).strip()
+        if text:
+            state = str((status or {}).get("state") or "").lower()
+            if "failed" in state or "rejected" in state:
+                answers.append(text)
+            else:
+                thoughts.append(text)
+    if not answers and not thoughts:
+        return {"answer": _ai_text(result), "steps": ""}
+    if not answers:
+        answers, thoughts = thoughts, []
+    answer = _nightingale_merge(answers)
+    kept = []
+    for line in answer.splitlines():
+        if line.strip().startswith(("tool_result:", "tool_call:", "tool_use:")):
+            thoughts.append(line.strip())
+            continue
+        kept.append(line)
+    answer = "\n".join(kept).strip()
+    return {"answer": answer[:200000], "steps": "\n\n".join(thoughts)[:8000]}
+
+
+def _nightingale_merge(chunks):
+    merged = ""
+    for text in chunks or []:
+        text = str(text or "").strip()
+        if not text:
+            continue
+        if not merged:
+            merged = text
+            continue
+        if text in merged:
+            continue
+        if merged in text:
+            merged = text
+            continue
+        merged += "\n\n" + text
+    lines = []
+    skipping = False
+    guarded = False
+    for line in merged.splitlines():
+        lowered = line.lower()
+        if line.strip().startswith("```"):
+            guarded = not guarded
+        elif "<html" in lowered:
+            guarded = True
+        elif "</html>" in lowered:
+            lines.append(line)
+            guarded = False
+            skipping = False
+            continue
+        if not guarded:
+            if "目检" in line or "auto-fit" in line or "minmax(" in line or "border-collapse" in line:
+                skipping = True
+                continue
+            if skipping and (line.startswith("下一步") or line.startswith("#") or line.startswith("**下一步")):
+                skipping = False
+            if skipping:
+                continue
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
+def _ai_note(task_id, username, target, value):
+    task = _AI_TASKS.get(username, {}).get(task_id)
+    if not task:
+        return
+    parsed = value if isinstance(value, dict) else {"answer": str(value or ""), "steps": ""}
+    task.setdefault("progress", {})[target] = {"answer": parsed.get("answer") or "", "steps": parsed.get("steps") or ""}
+
+
+def _ai_job(username, message, target, task_id, client="", images=None):
+    try:
+        progress = lambda raw, item=target: _ai_note(task_id, username, item, _aliyun_parts(raw) if item == "aliyun" else {"answer": "", "steps": raw[-4000:]})
+        if target == "aliyun":
+            value = ask_aliyun(username, message, progress, client, images)
+        elif target in ("custom", "vmlog"):
+            value = ask_custom(username, message, progress, client, images, "vmlog" if target == "vmlog" else "")
+        else:
+            value = ask_nightingale(username, message, progress, client, images)
+        _ai_note(task_id, username, target, value)
+        return True, value
+    except Exception as exc:
+        reason = str(exc)
+        if "timed out" in reason.lower():
+            reason = "等待超时"
+        return False, reason[:120]
+
+
+def _ai_needs_other(answer):
+    text = answer or ""
+    marks = ("请提供", "请确认", "请告诉", "需要确认", "缺少", "无法确定", "还需要", "哪一个", "哪个", "地域", "命名空间", "时间范围")
+    return any(mark in text for mark in marks)
+
+
+def _ai_finish(username, task_id, targets, results):
+    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志"}
+    task = _AI_TASKS.get(username, {}).get(task_id)
+    if not task:
+        return
+    parts = []
+    sources = []
+    errors = []
+    for target in targets:
+        result = results.get(target)
+        if not result:
+            errors.append(names[target] + "暂时没有返回：等待超时")
+        elif result[0]:
+            value = result[1] if isinstance(result[1], dict) else {"answer": result[1], "steps": ""}
+            parts.append(value.get("answer") or "")
+            if value.get("steps"):
+                task.setdefault("steps", []).append(names[target] + "：" + value.get("steps"))
+            sources.append(names[target])
+        elif "还没有启用" not in result[1]:
+            errors.append(names[target] + "暂时没有返回：" + result[1])
+    if not parts:
+        task.update({"status": "error", "answer": "；".join(errors) or "暂时没有返回", "sources": []})
+        return
+    answer = "\n\n".join(parts)
+    if errors:
+        answer += "\n\n" + "\n".join(errors)
+    task.update({"status": "done", "answer": answer, "sources": sources, "source": targets[-1]})
+    if len(targets) == 1 and targets[0] not in ("custom", "vmlog") and _ai_needs_other(answer):
+        other = "nightingale" if targets[0] == "aliyun" else "aliyun"
+        if not _ai_enabled(other):
+            return
+        task["status"] = "running"
+        result = _ai_job(username, "请补充这个问题中另一方掌握的信息：" + task.get("question", ""), other, task_id, task.get("client") or "", task.get("images") or None)
+        if result[0]:
+            value = result[1] if isinstance(result[1], dict) else {"answer": result[1], "steps": ""}
+            task["answer"] = answer + "\n\n" + (value.get("answer") or "")
+            task.setdefault("sources", []).append(names[other])
+        task["status"] = "done"
+
+
+def _ai_followup(message, previous):
+    text = (message or "").strip()
+    if previous not in ("aliyun", "nightingale") or len(text) > 40:
+        return message
+    state = _AI_SESSIONS.get(_ai_owner(previous, "")) if False else None
+    return message
+
+
+def _ai_with_context(message, previous, recent):
+    return message
+
+
+def _ai_start(username, message, previous, client="", recent=None, images=None):
+    state = _ai_state(username, client)
+    previous = previous or str(state.get("route") or "")
+    shown = message
+    targets = _ai_route(message, previous)
+    if not targets:
+        return {"needChoice": True, "status": "done", "answer": "这个问题我还不能判断。你是想看监控告警，还是看云上这台机器的配置？", "sources": []}
+    task_id = secrets.token_hex(8)
+    state["route"] = targets[-1]
+    if not state.get("provider"):
+        state["provider"] = targets[-1]
+    task = {"id": task_id, "question": shown, "client": client, "images": images or [], "status": "running", "answer": "", "steps": [], "progress": {}, "sources": [], "source": targets[-1]}
+    _AI_TASKS.setdefault(username, {})[task_id] = task
+    results = {}
+    threads = []
+    for target in targets:
+        job = threading.Thread(target=lambda item=target: results.__setitem__(item, _ai_job(username, message, item, task_id, client, images)))
+        job.start()
+        threads.append(job)
+    def finish():
+        _ai_wait(threads)
+        _ai_finish(username, task_id, targets, results)
+        done = _AI_TASKS.get(username, {}).get(task_id) or {}
+        if done.get("answer"):
+            state["recent"] = {"answer": done.get("answer"), "source": done.get("source") or ""}
+        if state.get("route"):
+            _ai_state_save(username, client)
+    threading.Thread(target=finish, daemon=True).start()
+    return task
+
+
+def _ai_wait(threads):
+    for job in threads:
+        job.join(1800)
+
+
+def _ai_safe_file(path):
+    value = str(path or "").replace("\\", "/").strip()
+    if value.startswith("`") and value.endswith("`"):
+        value = value[1:-1]
+    value = value.lstrip("./")
+    if value.startswith("output/"):
+        value = value[7:]
+    name = value.split("/")[-1]
+    if not name or "/" in name or ".." in name or not name.lower().endswith((".html", ".htm", ".txt", ".csv", ".json", ".md")):
+        return ""
+    return name
+
+
+def _ai_download(url):
+    from urllib.request import Request, urlopen
+    request = Request(url, method="GET")
+    with urlopen(request, timeout=60) as response:
+        return response.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
+
+
+def _aliyun_file(session_id, name):
+    listed = _aliyun_call(
+        "ListWorkspaceFiles",
+        "/openapi/v1/agent/sessions/%s/workspace/files" % session_id,
+        None,
+        method="GET",
+        query={"prefix": "output/"},
+    )
+    data = listed.get("data") if isinstance(listed.get("data"), dict) else listed
+    path = ""
+    for item in data.get("files") or []:
+        if not isinstance(item, dict):
+            continue
+        candidate = str(item.get("path") or "")
+        if candidate == name or candidate.endswith("/" + name):
+            path = candidate
+            break
+    if not path:
+        path = "output/" + name
+    located = _aliyun_call(
+        "GetWorkspaceFileUrl",
+        "/openapi/v1/agent/sessions/%s/workspace/files/download-url" % session_id,
+        None,
+        method="GET",
+        query={"path": path},
+    )
+    info = located.get("data") if isinstance(located.get("data"), dict) else located
+    url = str(info.get("downloadUrl") or "").strip()
+    if not url:
+        raise ValueError("没有找到这个文件")
+    return _ai_download(url)
+
+
+def handle_ai_file(self):
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    try:
+        if not module_allowed(user, "can_use_ai"):
+            raise ValueError("没有 AI 能力权限")
+        name = _ai_safe_file(form.get("path") or "")
+        if not name:
+            raise ValueError("文件不可打开")
+        state = _ai_state(user, form.get("client") or "")
+        session_id = str(state.get("aliyun") or "").strip()
+        if not session_id:
+            raise ValueError("当前会话没有可打开的文件")
+        content = _aliyun_file(session_id, name)
+        if not content:
+            raise ValueError("没有找到这个文件")
+        body = content.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8" if name.lower().endswith((".html", ".htm")) else "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    except ValueError as exc:
+        self._json(400, {"error": str(exc)})
+    except Exception as exc:
+        self._json(400, {"error": "文件暂时打不开：" + str(exc)[:120]})
+
+
+
+def ensure_ai_prompts(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_prompts (
+          username VARCHAR(64) NOT NULL,
+          provider VARCHAR(32) NOT NULL,
+          prompt TEXT NOT NULL,
+          updated_at DATETIME NOT NULL,
+          PRIMARY KEY (username, provider)
+        )
+        """
+    )
+
+
+def _ai_prompt(username, provider):
+    if provider not in ("aliyun", "nightingale", "custom"):
+        return ""
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_prompts(cur)
+            cur.execute("SELECT prompt FROM ai_prompts WHERE username=%s AND provider=%s", (username, provider))
+            row = cur.fetchone()
+    return str((row or {}).get("prompt") or "").strip()
+
+
+def handle_ai_prompt(self):
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    try:
+        if not module_allowed(user, "can_use_ai"):
+            raise ValueError("没有 AI 能力权限")
+        if (form.get("action") or "get").strip() == "save":
+            with connect() as conn:
+                with conn.cursor() as cur:
+                    ensure_ai_prompts(cur)
+                    for provider in ("aliyun", "nightingale", "custom"):
+                        prompt = (form.get(provider) or "").strip()[:4000]
+                        cur.execute(
+                            "INSERT INTO ai_prompts (username, provider, prompt, updated_at) VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE prompt=VALUES(prompt), updated_at=VALUES(updated_at)",
+                            (user, provider, prompt, datetime.now()),
+                        )
+        self._json(200, {"aliyun": _ai_prompt(user, "aliyun"), "nightingale": _ai_prompt(user, "nightingale"), "custom": _ai_prompt(user, "custom")})
+    except ValueError as exc:
+        self._json(400, {"error": str(exc)})
+    except Exception as exc:
+        self._json(400, {"error": "提示词暂时没有保存：" + str(exc)[:120]})
+
+
+def handle_ai_status(self):
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    if not module_allowed(user, "can_use_ai"):
+        self._json(400, {"error": "没有 AI 能力权限"})
+        return
+    task_id = (form.get("id") or "").strip()
+    task = _AI_TASKS.get(user, {}).get(task_id)
+    if not task:
+        self._json(404, {"error": "回复不存在"})
+        return
+    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志"}
+    progress = []
+    ready = []
+    ready_sources = []
+    for key, value in (task.get("progress") or {}).items():
+        name = names.get(key, key)
+        if value.get("steps"):
+            progress.append({"source": name, "text": value.get("steps") or ""})
+        if value.get("answer"):
+            ready.append(name + "：" + value.get("answer"))
+            ready_sources.append(name)
+    answer = task.get("answer") or ""
+    sources = task.get("sources") or []
+    if task.get("status") == "running":
+        answer = ""
+    self._json(200, {"id": task["id"], "status": task["status"], "answer": answer, "steps": task.get("steps") or [], "progress": progress, "sources": sources, "source": task.get("source") or ""})
+
+
+def ensure_ai_chats(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_chats (
+          id VARCHAR(40) PRIMARY KEY,
+          username VARCHAR(64) NOT NULL,
+          title VARCHAR(120) NOT NULL,
+          turns_json MEDIUMTEXT NOT NULL,
+          context_json TEXT NOT NULL,
+          updated_at DATETIME NOT NULL,
+          archived TINYINT NOT NULL DEFAULT 0,
+          KEY idx_ai_user (username, updated_at)
+        )
+        """
+    )
+    cur.execute("SHOW COLUMNS FROM ai_chats LIKE 'archived'")
+    if not cur.fetchone():
+        cur.execute("ALTER TABLE ai_chats ADD COLUMN archived TINYINT NOT NULL DEFAULT 0")
+    cur.execute("SHOW COLUMNS FROM ai_chats LIKE 'created_at'")
+    if not cur.fetchone():
+        cur.execute("ALTER TABLE ai_chats ADD COLUMN created_at DATETIME NULL")
+        cur.execute("UPDATE ai_chats SET created_at=updated_at WHERE created_at IS NULL")
+
+
+def _ai_chat_save(username, chat_id, title, turns, context):
+    import json as json_lib
+    if not chat_id:
+        return
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_chats(cur)
+            cur.execute(
+                """
+                INSERT INTO ai_chats (id, username, title, turns_json, context_json, created_at, updated_at)
+                VALUES (%s,%s,%s,%s,%s,%s,%s)
+                ON DUPLICATE KEY UPDATE title=VALUES(title), turns_json=VALUES(turns_json), context_json=VALUES(context_json), updated_at=VALUES(updated_at)
+                """,
+                (chat_id[:40], username, (title or "新会话")[:120], json_lib.dumps(turns, ensure_ascii=False), json_lib.dumps(context, ensure_ascii=False), datetime.now(), datetime.now()),
+            )
+
+
+def _ai_chat_load(username, chat_id):
+    import json as json_lib
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_chats(cur)
+            cur.execute("SELECT turns_json, context_json FROM ai_chats WHERE id=%s AND username=%s", (chat_id, username))
+            row = cur.fetchone()
+    if not row:
+        return [], {}
+    return json_lib.loads(row.get("turns_json") or "[]"), json_lib.loads(row.get("context_json") or "{}")
+
+
+def handle_ai_chats(self):
+    import json as json_lib
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    if not module_allowed(user, "can_use_ai"):
+        self._json(400, {"error": "没有 AI 能力权限"})
+        return
+    action = (form.get("action") or "list").strip()
+    chat_id = "".join(ch for ch in (form.get("id") or "") if ch.isalnum())[:32]
+    if action == "save":
+        turns = json_lib.loads(form.get("turns") or "[]")
+        context = json_lib.loads(form.get("context") or "{}")
+        if not turns:
+            with connect() as conn:
+                with conn.cursor() as cur:
+                    ensure_ai_chats(cur)
+                    cur.execute("SELECT id FROM ai_chats WHERE id=%s AND username=%s", (chat_id, user))
+                    exists = cur.fetchone()
+            if not exists:
+                self._json(200, {"ok": True})
+                return
+        given = (form.get("title") or "").strip()
+        title = given
+        if not title:
+            with connect() as conn:
+                with conn.cursor() as cur:
+                    ensure_ai_chats(cur)
+                    cur.execute("SELECT title FROM ai_chats WHERE id=%s AND username=%s", (chat_id, user))
+                    saved = cur.fetchone()
+            title = str((saved or {}).get("title") or "").strip()
+        if not title:
+            title = str((turns[0] or {}).get("question") or "") if turns else ""
+        state = _ai_state(user, chat_id)
+        if isinstance(context, dict) and context.get("route"):
+            state["route"] = context.get("route")
+        _ai_chat_save(user, chat_id, title, turns[-30:], {key: state.get(key) for key in ("route", "aliyun", "nightingale", "custom_history", "provider") if state.get(key)})
+        self._json(200, {"ok": True})
+        return
+    if action == "open":
+        turns, context = _ai_chat_load(user, chat_id)
+        if not isinstance(context, dict):
+            context = {}
+        context["loaded"] = True
+        _AI_SESSIONS[_ai_owner(user, chat_id)] = context
+        self._json(200, {"turns": turns, "context": context})
+        return
+    if action == "rename":
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_chats(cur)
+                cur.execute("UPDATE ai_chats SET title=%s WHERE id=%s AND username=%s", ((form.get("title") or "新会话")[:120], chat_id, user))
+        self._json(200, {"ok": True})
+        return
+    if action == "create":
+        provider = (form.get("provider") or "").strip()
+        if provider not in ("aliyun", "nightingale", "custom", "vmlog"):
+            provider = ""
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_chats(cur)
+                cur.execute("SELECT id FROM ai_chats WHERE id=%s AND username=%s", (chat_id, user))
+                if not cur.fetchone():
+                    cur.execute(
+                        "INSERT INTO ai_chats (id, username, title, turns_json, context_json, created_at, updated_at) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                        (chat_id, user, (form.get("title") or "新会话")[:120], "[]", json_lib.dumps({"provider": provider}, ensure_ascii=False), datetime.now(), datetime.now()),
+                    )
+        self._json(200, {"ok": True})
+        return
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_chats(cur)
+            if action == "delete":
+                cur.execute("DELETE FROM ai_chats WHERE id=%s AND username=%s", (chat_id, user))
+                _AI_SESSIONS.pop(_ai_owner(user, chat_id), None)
+                self._json(200, {"ok": True})
+                return
+            if action == "archive":
+                cur.execute("UPDATE ai_chats SET archived=1 WHERE id=%s AND username=%s", (chat_id, user))
+                self._json(200, {"ok": True})
+                return
+            cur.execute("SELECT id, title, created_at, archived, context_json FROM ai_chats WHERE username=%s ORDER BY created_at DESC LIMIT 50", (user,))
+            rows = []
+            for row in cur.fetchall():
+                created = row.get("created_at")
+                try:
+                    provider = str((json_lib.loads(row.get("context_json") or "{}") or {}).get("provider") or "")
+                except Exception:
+                    provider = ""
+                rows.append({"id": row.get("id"), "title": row.get("title") or "新会话", "archived": int(row.get("archived") or 0), "provider": provider, "updated_at": created.strftime("%m-%d %H:%M") if created else ""})
+    self._json(200, {"chats": rows})
+
+def handle_ai_ask(self):
+    form = read_form(self)
+    user = self._user()
+    if not user:
+        return
+    try:
+        if not module_allowed(user, "can_use_ai"):
+            raise ValueError("没有 AI 能力权限")
+        message = (form.get("message") or "").strip()
+        import json as json_lib
+        try:
+            images = _ai_images(json_lib.loads(form.get("images") or "[]"))
+        except Exception:
+            images = []
+        if not message and images:
+            message = "请看这张图片"
+        if not message:
+            raise ValueError("请输入问题")
+        if len(message) > 2000:
+            raise ValueError("问题不超过 2000 字")
+        if _ai_is_command(message):
+            raise ValueError("当前只支持查询，不执行修改、重启或命令")
+        previous = (form.get("source") or "").strip()
+        try:
+            recent = json_lib.loads(form.get("recent") or "{}")
+        except Exception:
+            recent = {}
+        task = _ai_start(user, message, previous, form.get("client") or "", recent, images)
+        self._json(200, {"id": task.get("id") or "", "status": task["status"], "source": task.get("source") or "", "sources": task.get("sources") or [], "answer": task.get("answer") or "", "needChoice": bool(task.get("needChoice"))})
+    except ValueError as exc:
+        self._json(400, {"error": str(exc)})
+    except Exception as exc:
+        self._json(400, {"error": "AI 能力暂时没有返回：" + str(exc)[:120]})
+
+def _custom_tools():
+    return [
+        {"type": "function", "function": {"name": "list_projects", "description": "列出 TraceLog 里可查询的日志项目名称和命名空间", "parameters": {"type": "object", "properties": {}, "required": []}}},
+        {"type": "function", "function": {"name": "search_logs", "description": "查最近日志原文，可带关键字（如 ERROR、timeout）", "parameters": {"type": "object", "properties": {"project": {"type": "string", "description": "项目名称，仅用于缩小命名空间范围，留空查全部；日志一律查配置的 vmlog"}, "keyword": {"type": "string", "description": "关键字，可为空"}, "hours": {"type": "integer", "description": "最近几小时，默认24，最大168"}, "limit": {"type": "integer", "description": "返回条数，默认20，最大50"}}, "required": []}}},
+        {"type": "function", "function": {"name": "log_stats", "description": "统计日志条数分布，可按容器、主机或每小时分组", "parameters": {"type": "object", "properties": {"project": {"type": "string", "description": "项目名称，留空查全部日志"}, "keyword": {"type": "string", "description": "关键字，可为空"}, "hours": {"type": "integer", "description": "最近几小时，默认24，最大168"}, "group_by": {"type": "string", "enum": ["container_name", "host", "hour"], "description": "分组维度，默认容器"}}, "required": []}}},
+        {"type": "function", "function": {"name": "query_alerts", "description": "查告警记录表，可按项目、关键字、时间范围过滤", "parameters": {"type": "object", "properties": {"project": {"type": "string", "description": "项目名称，可为空"}, "keyword": {"type": "string", "description": "告警内容关键字，可为空"}, "hours": {"type": "integer", "description": "最近几小时，默认24，最大720"}, "limit": {"type": "integer", "description": "返回条数，默认20，最大50"}}, "required": []}}},
+        {"type": "function", "function": {"name": "trace_lookup", "description": "按 traceid 查整条调用链路日志（按时间正序）", "parameters": {"type": "object", "properties": {"project": {"type": "string", "description": "项目名称，留空查全部日志"}, "trace_id": {"type": "string"}, "hours": {"type": "integer", "description": "最近几小时，默认72，最大168"}}, "required": ["trace_id"]}}},
+    ]
+
+
+def _mcp_enabled(name):
+    if not _ai_enabled("mcp"):
+        return False
+    setting = _ai_setting("mcp_" + name)
+    if not setting:
+        return True
+    return str(setting.get("enabled") or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def _mcp_vmlog_sources():
+    if not _mcp_enabled("vmlog"):
+        raise ValueError("vmlog MCP 未启用，请在 config.yaml 打开 mcp 和 mcp_vmlog 的 enabled")
+    setting = dict(_ai_setting("mcp"))
+    setting.update(_ai_setting("mcp_vmlog"))
+    vl = CFG.get("victorialogs") or {}
+    base = str(setting.get("vmlog_url") or "").strip() or str(vl.get("url") or "").strip()
+    if not base:
+        raise ValueError("请先在 config.yaml 的 ai.mcp.vmlog_url 填写 vmlog 地址")
+    base = base.rstrip("/")
+    pairs = []
+    for chunk in str(setting.get("tenants") or "").replace("，", ",").split(","):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        account, _, project = chunk.partition(":")
+        account = account.strip()
+        project = project.strip() or "0"
+        if account:
+            pairs.append((account, project))
+    if not pairs:
+        pairs.append((str(setting.get("account_id") or vl.get("account_id") or "0"), str(setting.get("project_id") or vl.get("project_id") or "0")))
+    seen = set()
+    sources = []
+    for account, project in pairs:
+        if (account, project) in seen:
+            continue
+        seen.add((account, project))
+        sources.append({"name": "vmlog-%s:%s" % (account, project), "base_url": base, "account_id": account, "project_id": project})
+    return sources
+
+
+def _tool_scope(project):
+    row = None
+    if str(project or "").strip():
+        row, _sources = _tool_project(project)
+    return row, _mcp_vmlog_sources()
+
+
+def _tool_project(name):
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, name, namespace_name, deploy_mode, containers, source_id FROM projects")
+            rows = cur.fetchall()
+    picked = None
+    for row in rows:
+        if str(row.get("name") or "") == str(name or ""):
+            picked = row
+            break
+    if not picked and name:
+        for row in rows:
+            if str(name) in str(row.get("name") or ""):
+                picked = row
+                break
+    if not picked:
+        raise ValueError("项目不存在：" + str(name) + "。可用项目：" + "、".join(str(r.get("name")) for r in rows))
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT s.id, s.name, s.base_url, s.account_id, s.project_id FROM log_sources s JOIN project_sources ps ON ps.source_id=s.id WHERE ps.project_id=%s", (picked["id"],))
+            sources = cur.fetchall()
+            if not sources and picked.get("source_id"):
+                cur.execute("SELECT id, name, base_url, account_id, project_id FROM log_sources WHERE id=%s", (picked["source_id"],))
+                sources = cur.fetchall()
+    if not sources:
+        raise ValueError("项目没有配置日志地址")
+    return picked, sources
+
+
+def _tool_logs(project, keyword="", hours=24, limit=20, trace_id=""):
+    import json as json_lib
+    row, sources = _tool_scope(project)
+    row = row or {}
+    hours = max(1, min(int(hours or 24), 168))
+    limit = max(1, min(int(limit or 20), 300 if trace_id else 50))
+    span = "_time:%dh" % hours
+    scope = scope_filter(row.get("deploy_mode") or "kubernetes", row.get("namespace_name") or "")
+    cont = container_filter(row.get("containers") or "")
+    needle = str(trace_id or keyword or "").strip()
+    phrase = (" " + json_lib.dumps(needle, ensure_ascii=False)) if needle else ""
+    order = "asc" if trace_id else "desc"
+    query = "%s %s%s%s | first %d by (_time %s) | fields _time, host, container_name, _msg" % (span, scope, cont, phrase, limit, order)
+    out = []
+    errors = []
+    for source in sources:
+        try:
+            rows = fetch_rows(source, query, limit, 30)
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+            continue
+        for item in rows:
+            entry = {"time": str(item.get("_time") or "")[:23], "host": str(item.get("host") or ""), "container": str(item.get("container_name") or ""), "message": str(item.get("_msg") or "")[:600]}
+            if len(sources) > 1:
+                entry["tenant"] = str(source.get("account_id") or "") + ":" + str(source.get("project_id") or "")
+            out.append(entry)
+    out.sort(key=lambda item: item["time"], reverse=not trace_id)
+    result = {"logs": out[:limit], "count": len(out[:limit])}
+    if errors and not out:
+        result["error"] = "；".join(errors)
+    return result
+
+
+def _tool_stats(project, keyword="", hours=24, group_by="container_name"):
+    import json as json_lib
+    row, sources = _tool_scope(project)
+    row = row or {}
+    hours = max(1, min(int(hours or 24), 168))
+    group = {"container_name": "container_name", "container": "container_name", "host": "host", "hour": "_time:1h", "time": "_time:1h"}.get(str(group_by or "container_name"), "container_name")
+    span = "_time:%dh" % hours
+    scope = scope_filter(row.get("deploy_mode") or "kubernetes", row.get("namespace_name") or "")
+    cont = container_filter(row.get("containers") or "")
+    needle = str(keyword or "").strip()
+    phrase = (" " + json_lib.dumps(needle, ensure_ascii=False)) if needle else ""
+    query = "%s %s%s%s | stats by (%s) count() as hits | sort by (hits desc) | limit 50" % (span, scope, cont, phrase, group)
+    merged = {}
+    errors = []
+    key_field = "_time" if group.startswith("_time") else group
+    for source in sources:
+        try:
+            rows = fetch_rows(source, query, 50, 60)
+        except Exception as exc:
+            errors.append(str(exc)[:120])
+            continue
+        for row in rows:
+            key = str(row.get(key_field) or "")
+            slot = merged.setdefault(key, {key_field: key, "hits": 0})
+            try:
+                slot["hits"] += int(row.get("hits") or 0)
+            except Exception:
+                pass
+    out = sorted(merged.values(), key=lambda item: item["hits"], reverse=True)
+    result = {"stats": out[:50], "group_by": group}
+    if errors and not out:
+        result["error"] = "；".join(errors)
+    return result
+
+
+def _tool_alerts(project="", keyword="", hours=24, limit=20):
+    hours = max(1, min(int(hours or 24), 720))
+    limit = max(1, min(int(limit or 20), 50))
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SHOW TABLES LIKE 'alerts'")
+            if not cur.fetchone():
+                return {"alerts": [], "note": "当前环境没有告警表（告警接入可能未启用）"}
+            cur.execute("SHOW COLUMNS FROM alerts")
+            cols = [r["Field"] for r in cur.fetchall()]
+            where, args = [], []
+            if "created_at" in cols:
+                where.append("created_at >= DATE_SUB(NOW(), INTERVAL %s HOUR)")
+                args.append(hours)
+            if project and "project" in cols:
+                where.append("project = %s")
+                args.append(str(project))
+            if keyword and "message" in cols:
+                where.append("message LIKE %s")
+                args.append("%" + str(keyword) + "%")
+            sql = "SELECT * FROM alerts" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY id DESC LIMIT %s"
+            args.append(limit)
+            cur.execute(sql, tuple(args))
+            rows = cur.fetchall()
+    out = []
+    for row in rows:
+        item = {}
+        for key, value in row.items():
+            text = str(value)
+            item[key] = text[:500] if key == "message" else text[:120]
+        out.append(item)
+    return {"alerts": out, "count": len(out)}
+
+
+def _tool_projects():
+    with connect() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT name, namespace_name, deploy_mode FROM projects ORDER BY id")
+            rows = cur.fetchall()
+    return {"projects": [{"name": r.get("name"), "namespace": r.get("namespace_name"), "deploy_mode": r.get("deploy_mode")} for r in rows]}
+
+
+def _custom_tool_call(name, args, username="ai"):
+    import json as json_lib
+    args = args if isinstance(args, dict) else {}
+    ok = True
+    try:
+        if name == "list_projects":
+            return _tool_projects()
+        if name == "search_logs":
+            return _tool_logs(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("limit") or 20)
+        if name == "log_stats":
+            return _tool_stats(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("group_by") or "container_name")
+        if name == "query_alerts":
+            return _tool_alerts(args.get("project") or "", args.get("keyword") or "", args.get("hours") or 24, args.get("limit") or 20)
+        if name == "trace_lookup":
+            return _tool_logs(args.get("project"), "", args.get("hours") or 72, 300, str(args.get("trace_id") or ""))
+        raise ValueError("未知工具：" + str(name))
+    except Exception:
+        ok = False
+        raise
+    finally:
+        try:
+            with connect() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "INSERT INTO audit_logs (username, action, method, path, detail, success, ip, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                        (str(username)[:64], ("AI工具:" + str(name))[:80], "TOOL", ("/ai/tool/" + str(name))[:191], json_lib.dumps(args, ensure_ascii=False)[:500], 1 if ok else 0, "internal", datetime.now()),
+                    )
+        except Exception:
+            pass
+
+
+def ask_custom(username, message, progress=None, client="", images=None, mode=""):
+    import json as json_lib
+    setting = _ai_setting("custom")
+    if not _ai_enabled("custom"):
+        raise ValueError("千问还没有启用")
+    base = str(setting.get("base_url") or "").strip().rstrip("/")
+    key = str(setting.get("api_key") or "").strip()
+    model = str(setting.get("model") or "qwen-plus").strip()
+    if not base or not key:
+        raise ValueError("请先在 config.yaml 填写 custom 的 base_url 和 api_key")
+    state = _ai_state(username, client)
+    history = state.get("custom_history") if isinstance(state.get("custom_history"), list) else []
+    system = "你是 TraceLog 的 AI 运维助手，用中文回答。优先调用工具查询真实数据再下结论；查不到就直说，不要编造。回答先给结论再给依据，必要时用表格。"
+    if mode == "vmlog":
+        system = "你是 TraceLog 的日志分析专家，用中文回答。所有结论必须来自 vmlog 日志查询结果，禁止根据项目配置或常识推断。查机器清单用 log_stats 按 host 分组；看分布趋势用 log_stats；查原文用 search_logs；链路问题用 trace_lookup。project 留空查全部日志，填项目名可缩小命名空间范围。查询超时就缩小 hours 重试（如 24 改 6 或 1）。查不到就如实说查不到，不要编造，也不要用项目配置凑答案。回答先给结论再给依据，必要时用表格。"
+    prompt = _ai_prompt(username, "custom")
+    if prompt:
+        system += "\n\n用户要求：\n" + prompt
+    if images:
+        content = [{"type": "text", "text": message}] + [{"type": "image_url", "image_url": {"url": "data:%s;base64,%s" % (image["mime"], __import__("base64").b64encode(image["bytes"]).decode("ascii"))}} for image in images]
+    else:
+        content = message
+    messages = [{"role": "system", "content": system}] + history[-12:] + [{"role": "user", "content": content}]
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
+    tools_on = _mcp_enabled("vmlog") if mode == "vmlog" else _ai_enabled("mcp")
+    if mode == "vmlog" and not tools_on:
+        raise ValueError("vmlog MCP 未启用，请在 config.yaml 打开 mcp 和 mcp_vmlog 的 enabled")
+    steps = []
+    answer = ""
+    last_content = ""
+    for _round in range(8):
+        payload = {"model": model, "messages": messages, "temperature": 0.3}
+        if tools_on:
+            payload["tools"] = [item for item in _custom_tools() if mode != "vmlog" or item["function"]["name"] not in ("query_alerts", "list_projects")]
+            payload["tool_choice"] = "auto"
+        result = _ai_http(base + "/chat/completions", payload, headers, timeout=300)
+        if isinstance(result, dict) and result.get("error"):
+            raise ValueError(str((result["error"] or {}).get("message") or result["error"])[:180])
+        choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
+        msg = choice.get("message") or {}
+        calls = msg.get("tool_calls") or []
+        last_content = str(msg.get("content") or "")
+        if not calls:
+            answer = last_content
+            break
+        messages.append({"role": "assistant", "content": last_content or "", "tool_calls": calls})
+        for call in calls:
+            fn = call.get("function") or {}
+            name = str(fn.get("name") or "")
+            try:
+                args = json_lib.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = {}
+            steps.append("第%d轮 查询 %s：%s" % (_round + 1, name, json_lib.dumps(args, ensure_ascii=False)[:200]))
+            if progress:
+                progress("\n".join(steps))
+            try:
+                outcome = _custom_tool_call(name, args, username)
+            except Exception as exc:
+                outcome = {"error": str(exc)[:200]}
+            messages.append({"role": "tool", "tool_call_id": str(call.get("id") or ""), "content": json_lib.dumps(outcome, ensure_ascii=False)[:12000]})
+    if not answer:
+        messages.append({"role": "user", "content": "请基于以上查询结果直接给出最终结论，不要再调用工具。"})
+        result = _ai_http(base + "/chat/completions", {"model": model, "messages": messages, "temperature": 0.3}, headers, timeout=300)
+        choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
+        answer = str((choice.get("message") or {}).get("content") or "") or last_content or "千问没有返回结论（已达最大查询轮数）。"
+    history = (history + [{"role": "user", "content": str(message)[:4000]}, {"role": "assistant", "content": answer[:4000]}])[-12:]
+    state["custom_history"] = history
+    _ai_state_save(username, client)
+    return {"answer": answer[:200000], "steps": "\n".join(steps)[:8000]}
+
+
+def handle_mcp(self):
+    import json as json_lib
+    if not _ai_enabled("mcp"):
+        return self._json(404, {"error": "MCP 未启用"})
+    setting = _ai_setting("mcp")
+    token = str(setting.get("token") or "").strip()
+    given = str(self.headers.get("X-MCP-Token") or "").strip()
+    auth = str(self.headers.get("Authorization") or "")
+    if not given and auth.startswith("Bearer "):
+        given = auth[7:].strip()
+    if not token or given != token:
+        return self._json(401, {"error": "MCP token 无效，请在 config.yaml 配置 mcp.token 并在请求头携带"})
+    try:
+        length = int(self.headers.get("Content-Length") or 0)
+        req = json_lib.loads(self.rfile.read(length).decode("utf-8") or "{}")
+    except Exception:
+        return self._json(200, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
+    method = str(req.get("method") or "")
+    rid = req.get("id")
+    if method.startswith("notifications/"):
+        self.send_response(202)
+        self.end_headers()
+        return
+    if method == "initialize":
+        params = req.get("params") or {}
+        result = {"protocolVersion": str(params.get("protocolVersion") or "2025-03-26"), "capabilities": {"tools": {}}, "serverInfo": {"name": "TraceLog", "version": "1.0"}}
+    elif method == "ping":
+        result = {}
+    elif method == "tools/list":
+        result = {"tools": [{"name": item["function"]["name"], "description": item["function"]["description"], "inputSchema": item["function"]["parameters"]} for item in _custom_tools() if item["function"]["name"] not in ("query_alerts", "list_projects") and _mcp_enabled("vmlog")]}
+    elif method == "tools/call":
+        params = req.get("params") or {}
+        try:
+            if str(params.get("name") or "") in ("query_alerts", "list_projects"):
+                raise ValueError("MCP 只查询 vmlog 日志，不查询 TraceLog 数据")
+            if str(params.get("name") or "") in ("search_logs", "log_stats", "trace_lookup") and not _mcp_enabled("vmlog"):
+                raise ValueError("vmlog MCP 未启用")
+            outcome = _custom_tool_call(str(params.get("name") or ""), params.get("arguments") or {}, "mcp")
+            result = {"content": [{"type": "text", "text": json_lib.dumps(outcome, ensure_ascii=False)}], "isError": False}
+        except Exception as exc:
+            result = {"content": [{"type": "text", "text": str(exc)[:300]}], "isError": True}
+    else:
+        return self._json(200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": "Method not found"}})
+    self._json(200, {"jsonrpc": "2.0", "id": rid, "result": result})
+
+
+_mcp_prev_post = Handler.do_POST
+
+
+def Handler_do_POST_mcp(self):
+    path = urlparse(self.path).path.split("?")[0]
+    if path == "/mcp":
+        return handle_mcp(self)
+    return _mcp_prev_post(self)
+
+
+Handler.do_POST = Handler_do_POST_mcp
+
 
 if __name__ == "__main__":
     init_db()
