@@ -2019,6 +2019,14 @@ function drawAiTurns() {
   const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   log.innerHTML = aiTurns.map((item, index) => `<div class="ai-row mine"><div class="ai-bubble">${esc(item.question)}${(item.images || []).map((image) => `<img src="${esc(image.data)}" alt="">`).join("")}</div></div><div class="ai-row reply${item.pending ? " pending" : ""}"><div class="ai-bubble">${item.steps || (!nightingaleReply(item) && thoughtInAnswer(item.answer)) ? `<details data-turn="${index}"><summary>查看思考步骤</summary><pre>${esc(item.steps || "")}</pre></details>` : ""}${item.pending ? "正在生成，请稍候…" : ""}<div class="ai-rich"></div></div></div>`).join("");
   log.querySelectorAll(".ai-rich").forEach((box, index) => { const item = aiTurns[index] || {}; const answer = nightingaleReply(item) ? item.answer || "" : item.answer || ""; const parts = nightingaleReply(item) ? {steps:"", answer} : splitAiAnswer(answer); renderAiAnswer(box, parts.answer, index, nightingaleReply(item));
+    if (item.failed) {
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "ghost ai-retry";
+      retry.textContent = "重新提问";
+      retry.onclick = () => { $("aiMessage").value = item.question; $("aiForm").requestSubmit(); };
+      box.appendChild(retry);
+    }
     if (nightingaleReply(item)) {
       const file = aiHtmlFile(item.answer);
       if (file) {
@@ -2213,10 +2221,15 @@ async function pollAiChat(client, turns, source) {
           item.pending = false;
           item.answer = data.answer || item.answer || "";
           item.sources = (data.sources || []).join("、");
+          if (/服务重启导致本次回答中断/.test(item.answer)) item.failed = true;
           if (data.source && aiClient === client) aiSource = data.source;
         } catch (error) {
           item.pending = false;
-          if (!item.answer) item.answer = error.message;
+          if (!item.answer) {
+            const lost = /404|回复不存在/.test(error.message);
+            item.answer = lost ? "服务重启导致本次回答中断，请重新提问。" : error.message;
+            item.failed = lost;
+          }
         }
       }
       if (aiClient === client) { saveAiTurns(); drawAiTurns(); }

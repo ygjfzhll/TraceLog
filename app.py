@@ -3331,6 +3331,7 @@ def _ai_finish(username, task_id, targets, results):
             errors.append(names[target] + "暂时没有返回：" + result[1])
     if not parts:
         task.update({"status": "error", "answer": "；".join(errors) or "暂时没有返回", "sources": []})
+        _ai_task_save(username, task_id)
         return
     answer = "\n\n".join(parts)
     if errors:
@@ -3347,6 +3348,7 @@ def _ai_finish(username, task_id, targets, results):
             task["answer"] = answer + "\n\n" + (value.get("answer") or "")
             task.setdefault("sources", []).append(names[other])
         task["status"] = "done"
+    _ai_task_save(username, task_id)
 
 
 def _ai_followup(message, previous):
@@ -3531,6 +3533,57 @@ def handle_ai_prompt(self):
         self._json(400, {"error": "提示词暂时没有保存：" + str(exc)[:120]})
 
 
+def ensure_ai_tasks(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_tasks (
+          id VARCHAR(40) PRIMARY KEY,
+          username VARCHAR(64) NOT NULL,
+          question TEXT NOT NULL,
+          status VARCHAR(16) NOT NULL,
+          answer MEDIUMTEXT NOT NULL,
+          steps_json MEDIUMTEXT NOT NULL,
+          sources VARCHAR(120) NOT NULL DEFAULT '',
+          source VARCHAR(32) NOT NULL DEFAULT '',
+          updated_at DATETIME NOT NULL,
+          KEY idx_ai_tasks_user (username, updated_at)
+        )
+        """
+    )
+
+
+def _ai_task_save(username, task_id):
+    import json as json_lib
+    task = _AI_TASKS.get(username, {}).get(task_id)
+    if not task:
+        return
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_tasks(cur)
+                cur.execute(
+                    """
+                    INSERT INTO ai_tasks (id, username, question, status, answer, steps_json, sources, source, updated_at)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                    ON DUPLICATE KEY UPDATE status=VALUES(status), answer=VALUES(answer), steps_json=VALUES(steps_json), sources=VALUES(sources), source=VALUES(source), updated_at=VALUES(updated_at)
+                    """,
+                    (task_id, username, str(task.get("question") or ""), task.get("status") or "", task.get("answer") or "", json_lib.dumps(task.get("steps") or [], ensure_ascii=False), "、".join(task.get("sources") or []), task.get("source") or "", datetime.now()),
+                )
+    except Exception:
+        pass
+
+
+def _ai_task_load(username, task_id):
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_tasks(cur)
+                cur.execute("SELECT id, status, answer, steps_json, sources, source FROM ai_tasks WHERE id=%s AND username=%s", (task_id, username))
+                return cur.fetchone()
+    except Exception:
+        return None
+
+
 def handle_ai_status(self):
     form = read_form(self)
     user = self._user()
@@ -3542,7 +3595,26 @@ def handle_ai_status(self):
     task_id = (form.get("id") or "").strip()
     task = _AI_TASKS.get(user, {}).get(task_id)
     if not task:
-        self._json(404, {"error": "回复不存在"})
+        import json as json_lib
+        row = _ai_task_load(user, task_id)
+        if not row:
+            self._json(404, {"error": "回复不存在"})
+            return
+        if row.get("status") == "running":
+            row["status"] = "error"
+            row["answer"] = "服务重启导致本次回答中断，请重新提问。"
+            try:
+                with connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute("UPDATE ai_tasks SET status=%s, answer=%s, updated_at=%s WHERE id=%s AND username=%s", ("error", row["answer"], datetime.now(), task_id, user))
+            except Exception:
+                pass
+        try:
+            steps = json_lib.loads(row.get("steps_json") or "[]")
+        except Exception:
+            steps = []
+        sources = [item for item in str(row.get("sources") or "").split("、") if item]
+        self._json(200, {"id": task_id, "status": row.get("status") or "error", "answer": row.get("answer") or "", "steps": steps, "progress": [], "sources": sources, "source": row.get("source") or ""})
         return
     names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志"}
     progress = []

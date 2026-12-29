@@ -276,3 +276,16 @@ CREATE TABLE IF NOT EXISTS ai_prompts (
   PRIMARY KEY (username, provider)
 );
 
+
+CREATE TABLE IF NOT EXISTS ai_tasks (
+  id VARCHAR(40) PRIMARY KEY,
+  username VARCHAR(64) NOT NULL,
+  question TEXT NOT NULL,
+  status VARCHAR(16) NOT NULL,
+  answer MEDIUMTEXT NOT NULL,
+  steps_json MEDIUMTEXT NOT NULL,
+  sources VARCHAR(120) NOT NULL DEFAULT '',
+  source VARCHAR(32) NOT NULL DEFAULT '',
+  updated_at DATETIME NOT NULL,
+  KEY idx_ai_tasks_user (username, updated_at)
+);
