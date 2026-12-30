@@ -296,6 +296,9 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 .ai-channel-card b{display:block;font-size:15px;margin-bottom:4px}
 .ai-channel-card small{color:#6b7280}
 .ai-channel-tag{color:#2563eb}
+.ai-toast{position:fixed;top:24px;left:50%;transform:translateX(-50%) translateY(-12px);background:#fff;color:#1f2937;border:1px solid #e5e7eb;box-shadow:0 12px 32px rgba(15,23,42,.18);border-radius:12px;padding:12px 20px;font-size:14px;z-index:9999;opacity:0;transition:opacity .2s ease,transform .2s ease;max-width:80vw;display:flex;align-items:center;gap:10px}
+.ai-toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.ai-toast::before{content:"";width:8px;height:8px;border-radius:50%;background:#f59e0b;flex:none}
 </style>
 </head>
 <body>
@@ -478,6 +481,15 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <script>
 
 const $ = (id) => document.getElementById(id);
+let aiToastTimer = null;
+function showToast(message) {
+  let el = $("aiToast");
+  if (!el) { el = document.createElement("div"); el.id = "aiToast"; el.className = "ai-toast"; document.body.appendChild(el); }
+  el.textContent = String(message || "");
+  requestAnimationFrame(() => el.classList.add("show"));
+  clearTimeout(aiToastTimer);
+  aiToastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+}
 function formBody(form) { return new URLSearchParams(new FormData(form)); }
 async function api(url, options) {
   let res;
@@ -2061,7 +2073,7 @@ function drawAiTurns() {
       }
     }
     const pre = box.parentElement.querySelector("pre"); if (parts.steps && pre) pre.textContent = parts.steps + "\n\n" + pre.textContent; });
-  log.querySelectorAll(".ai-file").forEach((link) => link.onclick = (event) => { event.preventDefault(); const local = aiHtmlFile(aiTurns[Number(link.dataset.index)] && aiTurns[Number(link.dataset.index)].answer); if (local) { window.open(URL.createObjectURL(new Blob([local], {type:"text/html;charset=utf-8"})), "_blank"); return; } const body = new URLSearchParams(); body.set("client", aiClient); body.set("path", link.dataset.file); fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "打不开"); } return res.blob(); }).then((blob) => window.open(URL.createObjectURL(blob), "_blank")).catch((error) => alert(error.message)); });
+  log.querySelectorAll(".ai-file").forEach((link) => link.onclick = (event) => { event.preventDefault(); const local = aiHtmlFile(aiTurns[Number(link.dataset.index)] && aiTurns[Number(link.dataset.index)].answer); if (local) { window.open(URL.createObjectURL(new Blob([local], {type:"text/html;charset=utf-8"})), "_blank"); return; } const body = new URLSearchParams(); body.set("client", aiClient); body.set("path", link.dataset.file); fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "打不开"); } return res.blob(); }).then((blob) => window.open(URL.createObjectURL(blob), "_blank")).catch((error) => showToast(error.message)); });
   log.querySelectorAll(".ai-save").forEach((button) => button.onclick = () => saveAiFile(Number(button.dataset.index), button.dataset.file));
   log.querySelectorAll(".ai-download button").forEach((button) => button.onclick = () => downloadAiHtml(aiTurns[Number(button.dataset.index)] && aiTurns[Number(button.dataset.index)].answer));
 function nightingaleReply(item) {
@@ -2145,7 +2157,7 @@ function saveAiFile(index, name) {
   const body = new URLSearchParams();
   body.set("client", aiClient);
   body.set("path", name);
-  fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "下载失败"); } return res.blob(); }).then(save).catch((error) => alert(error.message));
+  fetch("/api/ai/file", {method:"POST", body}).then(async (res) => { const type = res.headers.get("content-type") || ""; if (!res.ok || type.includes("json")) { const payload = await res.json(); throw new Error(payload.error || "下载失败"); } return res.blob(); }).then(save).catch((error) => showToast(error.message));
 }
 function aiLine(text, index) {
   let html = esc(text).replace(/`([^`]+)`/g, "<code class=\"ai-inline\">$1</code>").replace(/\*\*(.*?)\*\*/g, "<b>$1</b>");
@@ -2351,7 +2363,7 @@ const AI_CHANNEL_DESC = { aliyun: "云上配置与资源分析", nightingale: "�
 $("aiNew").onclick = () => {
   const select = $("aiProvider");
   const items = Object.keys(AI_CHANNELS).filter((value) => [...select.options].some((option) => option.value === value && !option.hidden));
-  if (!items.length) { alert("没有可用渠道，请先在 config.yaml 启用"); return; }
+  if (!items.length) { showToast("没有可用渠道"); return; }
   $("aiChannelPick").innerHTML = items.map((value) => `<button type="button" class="ai-channel-card" data-provider="${value}"><b>${AI_CHANNELS[value]}</b><small>${AI_CHANNEL_DESC[value]}</small></button>`).join("");
   $("aiChannelPick").querySelectorAll("button").forEach((button) => button.onclick = () => createAiChat(button.dataset.provider));
   $("aiChannelForm").hidden = false;
@@ -2360,7 +2372,7 @@ async function createAiChat(provider) {
   $("aiChannelForm").hidden = true;
   await saveAiChat();
   const id = Math.random().toString(16).slice(2,10) + Date.now().toString(16).slice(-8);
-  try { await api("/api/ai/chats", { method:"POST", body:new URLSearchParams({action:"create", id, provider}) }); } catch (error) { alert("新建会话失败：" + (error && error.message || "请稍后重试")); return; }
+  try { await api("/api/ai/chats", { method:"POST", body:new URLSearchParams({action:"create", id, provider}) }); } catch (error) { showToast("新建会话失败：" + (error && error.message || "请稍后重试")); return; }
   aiClient = id;
   aiTurns = [];
   aiSource = "";
