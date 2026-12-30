@@ -34,6 +34,7 @@ ai:
     base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
     api_key: ""
     model: qwen-plus
+    quota_daily_tokens: 2000000
   # MCP 总开关与外部访问凭证
   mcp:
     enabled: false
@@ -46,3 +47,13 @@ ai:
     tenants: "1:1"
     account_id: "1"
     project_id: "1"
+  # 日报 MCP：分析每日 HTML 报告（按日期目录）
+  mcp_daily:
+    enabled: false
+    name: daily
+    base_url: ""
+    username: ""
+    password: ""
+  # 汇总根因渠道开关
+  rootcause:
+    enabled: false

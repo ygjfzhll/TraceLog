@@ -289,3 +289,13 @@ CREATE TABLE IF NOT EXISTS ai_tasks (
   updated_at DATETIME NOT NULL,
   KEY idx_ai_tasks_user (username, updated_at)
 );
+
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL,
+  provider VARCHAR(32) NOT NULL,
+  model VARCHAR(64) NOT NULL DEFAULT '',
+  total_tokens BIGINT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  KEY idx_ai_usage_user_time (username, created_at)
+);

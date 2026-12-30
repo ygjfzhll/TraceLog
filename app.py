@@ -581,6 +581,8 @@ def handle_me(self):
         "aiNightingale": _ai_enabled("nightingale"),
         "aiCustom": _ai_enabled("custom"),
         "aiVmlog": _ai_enabled("custom") and _mcp_enabled("vmlog"),
+        "aiDaily": _ai_enabled("custom") and _mcp_enabled("daily"),
+        "aiRootcause": _ai_enabled("custom") and _ai_enabled("mcp") and _ai_enabled("rootcause"),
     })
 
 
@@ -2136,6 +2138,8 @@ def Handler_do_POST(self):
         return handle_ai_file(self)
     if path == "/api/ai/prompt":
         return handle_ai_prompt(self)
+    if path == "/api/ai/usage":
+        return handle_ai_usage(self)
     return _orig_do_post(self)
 
 
@@ -2639,7 +2643,13 @@ def _ai_config():
             result.setdefault(name, {})
             continue
         if indent == 4 and name:
-            result[name][key] = _ai_value(value)
+            parsed = _ai_value(value)
+            if isinstance(parsed, str) and parsed.startswith("enc:v1:"):
+                try:
+                    parsed = decrypt_secret(parsed)
+                except Exception:
+                    pass
+            result[name][key] = parsed
     return result
 
 
@@ -2655,7 +2665,7 @@ def _ai_enabled(name):
 
 
 def _ai_route(message, previous):
-    if previous in ("aliyun", "nightingale", "custom", "vmlog"):
+    if previous in ("aliyun", "nightingale", "custom", "vmlog", "daily", "rootcause"):
         return [previous]
     enabled = [item for item in ("aliyun", "nightingale") if _ai_enabled(item)]
     return enabled or ["aliyun"]
@@ -3288,10 +3298,12 @@ def _ai_note(task_id, username, target, value):
 def _ai_job(username, message, target, task_id, client="", images=None):
     try:
         progress = lambda raw, item=target: _ai_note(task_id, username, item, _aliyun_parts(raw) if item == "aliyun" else {"answer": "", "steps": raw[-4000:]})
-        if target == "aliyun":
+        if target == "rootcause":
+            value = ask_rootcause(username, message, task_id, progress, client, images)
+        elif target == "aliyun":
             value = ask_aliyun(username, message, progress, client, images)
-        elif target in ("custom", "vmlog"):
-            value = ask_custom(username, message, progress, client, images, "vmlog" if target == "vmlog" else "")
+        elif target in ("custom", "vmlog", "daily"):
+            value = ask_custom(username, message, progress, client, images, target if target in ("vmlog", "daily") else "")
         else:
             value = ask_nightingale(username, message, progress, client, images)
         _ai_note(task_id, username, target, value)
@@ -3310,7 +3322,7 @@ def _ai_needs_other(answer):
 
 
 def _ai_finish(username, task_id, targets, results):
-    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志"}
+    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志", "daily": "日报", "rootcause": "汇总根因", "synthesis": "会诊"}
     task = _AI_TASKS.get(username, {}).get(task_id)
     if not task:
         return
@@ -3337,7 +3349,7 @@ def _ai_finish(username, task_id, targets, results):
     if errors:
         answer += "\n\n" + "\n".join(errors)
     task.update({"status": "done", "answer": answer, "sources": sources, "source": targets[-1]})
-    if len(targets) == 1 and targets[0] not in ("custom", "vmlog") and _ai_needs_other(answer):
+    if len(targets) == 1 and targets[0] not in ("custom", "vmlog", "daily", "rootcause") and _ai_needs_other(answer):
         other = "nightingale" if targets[0] == "aliyun" else "aliyun"
         if not _ai_enabled(other):
             return
@@ -3616,7 +3628,7 @@ def handle_ai_status(self):
         sources = [item for item in str(row.get("sources") or "").split("、") if item]
         self._json(200, {"id": task_id, "status": row.get("status") or "error", "answer": row.get("answer") or "", "steps": steps, "progress": [], "sources": sources, "source": row.get("source") or ""})
         return
-    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志"}
+    names = {"aliyun": "阿里云", "nightingale": "夜莺", "custom": "千问", "vmlog": "日志", "daily": "日报", "rootcause": "汇总根因", "synthesis": "会诊"}
     progress = []
     ready = []
     ready_sources = []
@@ -3744,7 +3756,7 @@ def handle_ai_chats(self):
         return
     if action == "create":
         provider = (form.get("provider") or "").strip()
-        if provider not in ("aliyun", "nightingale", "custom", "vmlog"):
+        if provider not in ("aliyun", "nightingale", "custom", "vmlog", "daily", "rootcause"):
             provider = ""
         with connect() as conn:
             with conn.cursor() as cur:
@@ -3788,6 +3800,11 @@ def handle_ai_ask(self):
     try:
         if not module_allowed(user, "can_use_ai"):
             raise ValueError("没有 AI 能力权限")
+        if not _ai_rate_ok("ask:" + user, 10):
+            raise ValueError("提问过于频繁，请稍后再试")
+        running = sum(1 for item in _AI_TASKS.get(user, {}).values() if item.get("status") == "running")
+        if running >= 3:
+            raise ValueError("同时进行的 AI 任务过多（最多 3 个），请等待完成")
         message = (form.get("message") or "").strip()
         import json as json_lib
         try:
@@ -3813,6 +3830,181 @@ def handle_ai_ask(self):
         self._json(400, {"error": str(exc)})
     except Exception as exc:
         self._json(400, {"error": "AI 能力暂时没有返回：" + str(exc)[:120]})
+
+_DAILY_CACHE = {}
+_DAILY_DIGEST_CACHE = {}
+
+
+def _daily_extract(html):
+    from html.parser import HTMLParser
+
+    class Extractor(HTMLParser):
+        def __init__(self):
+            super().__init__(convert_charrefs=True)
+            self.parts = []
+            self.skip = 0
+            self.in_table = False
+            self.row = []
+            self.cell = []
+            self.tables = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style"):
+                self.skip += 1
+            elif tag == "table":
+                self.in_table = True
+                self.tables = []
+            elif tag == "tr" and self.in_table:
+                self.row = []
+            elif tag in ("td", "th") and self.in_table:
+                self.cell = []
+            elif tag in ("br", "p", "div", "h1", "h2", "h3", "h4", "li"):
+                self.parts.append("\n")
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style"):
+                self.skip = max(0, self.skip - 1)
+            elif tag in ("td", "th") and self.in_table:
+                self.row.append(" ".join("".join(self.cell).split()))
+                self.cell = []
+            elif tag == "tr" and self.in_table:
+                if self.row:
+                    self.tables.append("| " + " | ".join(self.row) + " |")
+                self.row = []
+            elif tag == "table":
+                self.in_table = False
+                if self.tables:
+                    self.parts.append("\n" + "\n".join(self.tables) + "\n")
+                self.tables = []
+            elif tag in ("p", "div", "h1", "h2", "h3", "h4", "li"):
+                self.parts.append("\n")
+
+        def handle_data(self, data):
+            if self.skip:
+                return
+            if self.in_table:
+                self.cell.append(data)
+            else:
+                self.parts.append(data)
+
+    parser = Extractor()
+    try:
+        parser.feed(html or "")
+    except Exception:
+        pass
+    text = "".join(parser.parts)
+    text = re.sub(r"[ \t]+", " ", text)
+    text = re.sub(r"\n\s*\n+", "\n\n", text)
+    return text.strip()
+
+
+def _daily_setting():
+    setting = dict(_ai_setting("mcp"))
+    setting.update(_ai_setting("mcp_daily"))
+    return setting
+
+
+def _daily_date(date=""):
+    from datetime import timedelta, timezone
+    value = str(date or "").strip()
+    if value:
+        if not re.fullmatch(r"\d{8}", value):
+            raise ValueError("日期格式应为 YYYYMMDD，如 20261230")
+        return value
+    return datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d")
+
+
+def _daily_fetch(setting, path, cap=6000000):
+    import base64
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    base = str(setting.get("base_url") or "").strip().rstrip("/")
+    if not base:
+        raise ValueError("请先在 config.yaml 配置 mcp_daily.base_url")
+    headers = {}
+    user = str(setting.get("username") or "")
+    if user:
+        headers["Authorization"] = "Basic " + base64.b64encode(("%s:%s" % (user, str(setting.get("password") or ""))).encode("utf-8")).decode("ascii")
+    try:
+        request = Request(base + path, headers=headers)
+        with urlopen(request, timeout=60) as response:
+            data = response.read(cap + 1)
+    except HTTPError as exc:
+        if exc.code == 404:
+            raise ValueError("日报不存在（路径 %s），当天文件夹可能尚未生成" % path)
+        raise ValueError("日报服务返回 %s" % exc.code)
+    return data[:cap].decode("utf-8", errors="replace"), len(data) > cap
+
+
+def _tool_daily_list(date=""):
+    from urllib.parse import unquote
+    setting = _daily_setting()
+    date = _daily_date(date)
+    html, _ = _daily_fetch(setting, "/" + date + "/", cap=2000000)
+    files = []
+    for match in re.finditer(r'<a href="([^"]+\.html)">([^<]*)</a>([^\n<]*)', html):
+        href = match.group(1)
+        name = unquote(match.group(2)) or unquote(href)
+        size_match = re.search(r"([0-9.]+[KMGT]?)\s*$", match.group(3).strip())
+        files.append({"name": name, "href": href, "size": size_match.group(1) if size_match else ""})
+    if not files:
+        raise ValueError("该日期目录下没有 HTML 日报：" + date)
+    return {"date": date, "count": len(files), "files": files}
+
+
+def _tool_daily_read(name, date=""):
+    from urllib.parse import quote
+    setting = _daily_setting()
+    date = _daily_date(date)
+    target = str(name or "").strip()
+    if not target:
+        raise ValueError("请指定要读取的日报文件名")
+    href = target if "%" in target else quote(target)
+    key = (date, href)
+    if key not in _DAILY_CACHE:
+        html, truncated = _daily_fetch(setting, "/" + date + "/" + href)
+        _DAILY_CACHE[key] = (_daily_extract(html), truncated)
+        if len(_DAILY_CACHE) > 200:
+            _DAILY_CACHE.clear()
+    text, truncated = _DAILY_CACHE[key]
+    cap = 15000
+    note = ""
+    if len(text) > cap:
+        text = text[:cap]
+        note = "正文过长，已截取前 %d 字分析。" % cap
+    if truncated:
+        note += "文件超过下载上限，仅分析已下载部分。"
+    return {"date": date, "name": target, "text": text, "note": note}
+
+
+def _tool_daily_digest(date=""):
+    setting = _daily_setting()
+    date = _daily_date(date)
+    if date in _DAILY_DIGEST_CACHE:
+        return _DAILY_DIGEST_CACHE[date]
+    listing = _tool_daily_list(date)
+    digest = []
+    for item in listing["files"]:
+        try:
+            html, _ = _daily_fetch(setting, "/" + date + "/" + item["href"], cap=300000)
+            text = _daily_extract(html)
+            digest.append({"name": item["name"], "size": item["size"], "head": text[:500]})
+        except Exception as exc:
+            digest.append({"name": item["name"], "error": str(exc)[:80]})
+    result = {"date": date, "count": len(digest), "digest": digest}
+    _DAILY_DIGEST_CACHE[date] = result
+    if len(_DAILY_DIGEST_CACHE) > 10:
+        _DAILY_DIGEST_CACHE.clear()
+    return result
+
+
+def _daily_tools():
+    return [
+        {"type": "function", "function": {"name": "list_daily_reports", "description": "列出指定日期(YYYYMMDD，默认当天)目录下的全部 HTML 日报文件名和大小", "parameters": {"type": "object", "properties": {"date": {"type": "string", "description": "日期 YYYYMMDD，留空为当天"}}, "required": []}}},
+        {"type": "function", "function": {"name": "read_daily_report", "description": "读取一份日报的正文（表格转为文本，超长会截断），用于深入分析具体报告", "parameters": {"type": "object", "properties": {"name": {"type": "string", "description": "日报文件名，来自 list_daily_reports"}, "date": {"type": "string", "description": "日期 YYYYMMDD，留空为当天"}}, "required": ["name"]}}},
+        {"type": "function", "function": {"name": "digest_daily_reports", "description": "一次性获取当天全部日报的标题与开头摘要，快速掌握全天概况，再按需深读个别报告", "parameters": {"type": "object", "properties": {"date": {"type": "string", "description": "日期 YYYYMMDD，留空为当天"}}, "required": []}}},
+    ]
+
 
 def _custom_tools():
     return [
@@ -3865,11 +4057,16 @@ def _mcp_vmlog_sources():
     return sources
 
 
-def _tool_scope(project):
-    row = None
+def _tool_scope(project, username=""):
+    privileged = username in ("", "mcp", "ai")
     if str(project or "").strip():
         row, _sources = _tool_project(project)
-    return row, _mcp_vmlog_sources()
+        if not privileged and not can_use_project(username, row["id"]):
+            raise ValueError("没有这个项目（%s）的权限" % row.get("name"))
+        return row, _mcp_vmlog_sources()
+    if not privileged and not account_flags(username).get("is_admin"):
+        raise ValueError("全局日志查询仅管理员可用，请指定你有权限的项目名")
+    return None, _mcp_vmlog_sources()
 
 
 def _tool_project(name):
@@ -3901,9 +4098,9 @@ def _tool_project(name):
     return picked, sources
 
 
-def _tool_logs(project, keyword="", hours=24, limit=20, trace_id=""):
+def _tool_logs(project, keyword="", hours=24, limit=20, trace_id="", username=""):
     import json as json_lib
-    row, sources = _tool_scope(project)
+    row, sources = _tool_scope(project, username)
     row = row or {}
     hours = max(1, min(int(hours or 24), 168))
     limit = max(1, min(int(limit or 20), 300 if trace_id else 50))
@@ -3934,9 +4131,9 @@ def _tool_logs(project, keyword="", hours=24, limit=20, trace_id=""):
     return result
 
 
-def _tool_stats(project, keyword="", hours=24, group_by="container_name"):
+def _tool_stats(project, keyword="", hours=24, group_by="container_name", username=""):
     import json as json_lib
-    row, sources = _tool_scope(project)
+    row, sources = _tool_scope(project, username)
     row = row or {}
     hours = max(1, min(int(hours or 24), 168))
     group = {"container_name": "container_name", "container": "container_name", "host": "host", "hour": "_time:1h", "time": "_time:1h"}.get(str(group_by or "container_name"), "container_name")
@@ -4019,13 +4216,19 @@ def _custom_tool_call(name, args, username="ai"):
         if name == "list_projects":
             return _tool_projects()
         if name == "search_logs":
-            return _tool_logs(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("limit") or 20)
+            return _tool_logs(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("limit") or 20, username=username)
         if name == "log_stats":
-            return _tool_stats(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("group_by") or "container_name")
+            return _tool_stats(args.get("project"), args.get("keyword") or "", args.get("hours") or 24, args.get("group_by") or "container_name", username=username)
         if name == "query_alerts":
             return _tool_alerts(args.get("project") or "", args.get("keyword") or "", args.get("hours") or 24, args.get("limit") or 20)
         if name == "trace_lookup":
-            return _tool_logs(args.get("project"), "", args.get("hours") or 72, 300, str(args.get("trace_id") or ""))
+            return _tool_logs(args.get("project"), "", args.get("hours") or 72, 300, str(args.get("trace_id") or ""), username=username)
+        if name == "list_daily_reports":
+            return _tool_daily_list(args.get("date") or "")
+        if name == "read_daily_report":
+            return _tool_daily_read(args.get("name") or "", args.get("date") or "")
+        if name == "digest_daily_reports":
+            return _tool_daily_digest(args.get("date") or "")
         raise ValueError("未知工具：" + str(name))
     except Exception:
         ok = False
@@ -4042,6 +4245,110 @@ def _custom_tool_call(name, args, username="ai"):
             pass
 
 
+def _ai_chat_call(url, payload, headers, timeout=300, **kw):
+    import time as _t
+    last = None
+    for attempt in range(4):
+        try:
+            return _ai_http(url, payload, headers, timeout=timeout, **kw)
+        except ValueError as exc:
+            msg = str(exc)
+            transient = msg[:3] in ("429", "500", "502", "503", "504") or "timed out" in msg.lower() or "等待超时" in msg or "网络" in msg
+            if not transient or attempt == 3:
+                raise
+            last = exc
+            _t.sleep(2 * (2 ** attempt))
+    raise last
+
+
+_AI_RATE = {}
+
+
+def _ai_rate_ok(key, limit, window=60):
+    import time as _t
+    now = _t.time()
+    bucket = _AI_RATE.setdefault(key, [])
+    bucket[:] = [item for item in bucket if now - item < window]
+    if len(bucket) >= limit:
+        return False
+    bucket.append(now)
+    return True
+
+
+def ensure_ai_usage(cur):
+    cur.execute(
+        """
+        CREATE TABLE IF NOT EXISTS ai_usage (
+          id BIGINT PRIMARY KEY AUTO_INCREMENT,
+          username VARCHAR(64) NOT NULL,
+          provider VARCHAR(32) NOT NULL,
+          model VARCHAR(64) NOT NULL DEFAULT '',
+          total_tokens BIGINT NOT NULL DEFAULT 0,
+          created_at DATETIME NOT NULL,
+          KEY idx_ai_usage_user_time (username, created_at)
+        )
+        """
+    )
+
+
+def _ai_record_usage(username, provider, model, usage):
+    if not isinstance(usage, dict):
+        return
+    try:
+        total = int(usage.get("total_tokens") or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)))
+    except Exception:
+        total = 0
+    if total <= 0:
+        return
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_usage(cur)
+                cur.execute("INSERT INTO ai_usage (username, provider, model, total_tokens, created_at) VALUES (%s,%s,%s,%s,%s)", (str(username)[:64], str(provider)[:32], str(model)[:64], total, datetime.now()))
+    except Exception:
+        pass
+
+
+def _ai_usage_today(username):
+    try:
+        with connect() as conn:
+            with conn.cursor() as cur:
+                ensure_ai_usage(cur)
+                cur.execute("SELECT COALESCE(SUM(total_tokens),0) AS n FROM ai_usage WHERE username=%s AND DATE(created_at)=CURDATE()", (username,))
+                row = cur.fetchone()
+        return int((row or {}).get("n") or 0)
+    except Exception:
+        return 0
+
+
+def _ai_quota():
+    try:
+        return int(_ai_setting("custom").get("quota_daily_tokens") or 2000000)
+    except Exception:
+        return 2000000
+
+
+def _ai_check_quota(username):
+    quota = _ai_quota()
+    if quota > 0 and _ai_usage_today(username) >= quota:
+        raise ValueError("今日 AI 用量已达上限（%d tokens），请明天再试或联系管理员调高配额" % quota)
+
+
+def handle_ai_usage(self):
+    user = self._user()
+    if not user:
+        return
+    if not module_allowed(user, "can_use_ai"):
+        self._json(400, {"error": "没有 AI 能力权限"})
+        return
+    with connect() as conn:
+        with conn.cursor() as cur:
+            ensure_ai_usage(cur)
+            cur.execute("SELECT provider, SUM(total_tokens) AS tokens FROM ai_usage WHERE username=%s AND DATE(created_at)=CURDATE() GROUP BY provider", (user,))
+            by_provider = cur.fetchall()
+    self._json(200, {"today": _ai_usage_today(user), "quota": _ai_quota(), "byProvider": by_provider})
+
+
 def ask_custom(username, message, progress=None, client="", images=None, mode=""):
     import json as json_lib
     setting = _ai_setting("custom")
@@ -4052,11 +4359,14 @@ def ask_custom(username, message, progress=None, client="", images=None, mode=""
     model = str(setting.get("model") or "qwen-plus").strip()
     if not base or not key:
         raise ValueError("请先在 config.yaml 填写 custom 的 base_url 和 api_key")
+    _ai_check_quota(username)
     state = _ai_state(username, client)
     history = state.get("custom_history") if isinstance(state.get("custom_history"), list) else []
     system = "你是 TraceLog 的 AI 运维助手，用中文回答。优先调用工具查询真实数据再下结论；查不到就直说，不要编造。回答先给结论再给依据，必要时用表格。"
     if mode == "vmlog":
         system = "你是 TraceLog 的日志分析专家，用中文回答。所有结论必须来自 vmlog 日志查询结果，禁止根据项目配置或常识推断。查机器清单用 log_stats 按 host 分组；看分布趋势用 log_stats；查原文用 search_logs；链路问题用 trace_lookup。project 留空查全部日志，填项目名可缩小命名空间范围。查询超时就缩小 hours 重试（如 24 改 6 或 1）。查不到就如实说查不到，不要编造，也不要用项目配置凑答案。回答先给结论再给依据，必要时用表格。"
+    if mode == "daily":
+        system = "你是 TraceLog 的日报分析专家，用中文回答。日报是每天生成的 HTML 报告，存放在按日期(YYYYMMDD)命名的目录里。先用 digest_daily_reports 看当天全部报告的标题和摘要掌握全貌，再按用户问题用 read_daily_report 深读相关报告，list_daily_reports 可查文件清单。所有结论必须来自报告内容，查不到或报告未生成就如实说，不要编造。回答先给结论再给依据，必要时用表格，并指明依据哪份报告。"
     prompt = _ai_prompt(username, "custom")
     if prompt:
         system += "\n\n用户要求：\n" + prompt
@@ -4066,18 +4376,31 @@ def ask_custom(username, message, progress=None, client="", images=None, mode=""
         content = message
     messages = [{"role": "system", "content": system}] + history[-12:] + [{"role": "user", "content": content}]
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
-    tools_on = _mcp_enabled("vmlog") if mode == "vmlog" else _ai_enabled("mcp")
-    if mode == "vmlog" and not tools_on:
-        raise ValueError("vmlog MCP 未启用，请在 config.yaml 打开 mcp 和 mcp_vmlog 的 enabled")
+    if mode == "vmlog":
+        tools_on = _mcp_enabled("vmlog")
+        if not tools_on:
+            raise ValueError("vmlog MCP 未启用，请在 config.yaml 打开 mcp 和 mcp_vmlog 的 enabled")
+    elif mode == "daily":
+        tools_on = _mcp_enabled("daily")
+        if not tools_on:
+            raise ValueError("日报 MCP 未启用，请在 config.yaml 打开 mcp 和 mcp_daily 的 enabled")
+    else:
+        tools_on = _ai_enabled("mcp")
     steps = []
     answer = ""
     last_content = ""
-    for _round in range(8):
+    for _round in range(12 if mode == "daily" else 8):
         payload = {"model": model, "messages": messages, "temperature": 0.3}
         if tools_on:
-            payload["tools"] = [item for item in _custom_tools() if mode != "vmlog" or item["function"]["name"] not in ("query_alerts", "list_projects")]
+            if mode == "daily":
+                payload["tools"] = _daily_tools()
+            elif mode == "vmlog":
+                payload["tools"] = [item for item in _custom_tools() if item["function"]["name"] not in ("query_alerts", "list_projects")]
+            else:
+                payload["tools"] = _custom_tools()
             payload["tool_choice"] = "auto"
-        result = _ai_http(base + "/chat/completions", payload, headers, timeout=300)
+        result = _ai_chat_call(base + "/chat/completions", payload, headers, timeout=300)
+        _ai_record_usage(username, mode or "custom", model, result.get("usage") if isinstance(result, dict) else None)
         if isinstance(result, dict) and result.get("error"):
             raise ValueError(str((result["error"] or {}).get("message") or result["error"])[:180])
         choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
@@ -4105,13 +4428,135 @@ def ask_custom(username, message, progress=None, client="", images=None, mode=""
             messages.append({"role": "tool", "tool_call_id": str(call.get("id") or ""), "content": json_lib.dumps(outcome, ensure_ascii=False)[:12000]})
     if not answer:
         messages.append({"role": "user", "content": "请基于以上查询结果直接给出最终结论，不要再调用工具。"})
-        result = _ai_http(base + "/chat/completions", {"model": model, "messages": messages, "temperature": 0.3}, headers, timeout=300)
+        result = _ai_chat_call(base + "/chat/completions", {"model": model, "messages": messages, "temperature": 0.3}, headers, timeout=300)
         choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
         answer = str((choice.get("message") or {}).get("content") or "") or last_content or "千问没有返回结论（已达最大查询轮数）。"
     history = (history + [{"role": "user", "content": str(message)[:4000]}, {"role": "assistant", "content": answer[:4000]}])[-12:]
     state["custom_history"] = history
     _ai_state_save(username, client)
     return {"answer": answer[:200000], "steps": "\n".join(steps)[:8000]}
+
+
+def _rootcause_date(message):
+    from datetime import timedelta, timezone
+    match = re.search(r"(20\d{6})", str(message or ""))
+    if match:
+        return match.group(1)
+    return datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%d")
+
+
+def ask_rootcause(username, message, task_id, progress=None, client="", images=None):
+    import json as json_lib
+    if not _ai_enabled("rootcause"):
+        raise ValueError("汇总根因未启用，请在 config.yaml 打开 ai.rootcause.enabled")
+    if not _ai_enabled("custom"):
+        raise ValueError("汇总根因需要启用千问（custom）")
+    setting = _ai_setting("custom")
+    base = str(setting.get("base_url") or "").strip().rstrip("/")
+    key = str(setting.get("api_key") or "").strip()
+    model = str(setting.get("model") or "qwen-plus").strip()
+    if not base or not key:
+        raise ValueError("请先在 config.yaml 填写 custom 的 base_url 和 api_key")
+    _ai_check_quota(username)
+    date = _rootcause_date(message)
+    scan_prompt = (
+        "请扫描 %s（北京时间当天 00:00-24:00）的异常情况。只输出异常清单，每条一行，字段用 | 分隔："
+        "时间 | 严重级(高/中/低) | 组件或服务 | 现象 | 证据来源 | 关键指标。"
+        "最多列 15 条最重要的；没有异常就回复『当日未发现明显异常』。不要输出无关内容。" % date
+    )
+    subs = []
+    if _mcp_enabled("vmlog"):
+        subs.append(("vmlog", "日志", lambda: ask_custom(username, scan_prompt + "请用 log_stats/search_logs 工具查真实日志。", None, (client or "") + "rcvmlog", None, "vmlog")))
+    if _mcp_enabled("daily"):
+        subs.append(("daily", "日报", lambda: ask_custom(username, scan_prompt + "请用 digest_daily_reports/read_daily_report 工具查当天日报。", None, (client or "") + "rcdaily", None, "daily")))
+    if _ai_enabled("nightingale"):
+        subs.append(("nightingale", "夜莺", lambda: ask_nightingale(username, scan_prompt, None, (client or "") + "rcng")))
+    if _ai_enabled("aliyun"):
+        subs.append(("aliyun", "阿里云", lambda: ask_aliyun(username, scan_prompt, None, (client or "") + "rcali")))
+    if not subs:
+        raise ValueError("没有可用的分析渠道，请先启用日志/日报/夜莺/阿里云")
+    results = {}
+
+    def run(scan_key, label, fn):
+        _ai_note(task_id, username, scan_key, {"answer": "", "steps": label + "渠道扫描中…"})
+        try:
+            value = fn()
+            text = value.get("answer") if isinstance(value, dict) else str(value)
+            results[scan_key] = {"ok": True, "label": label, "text": (text or "")[:6000]}
+            note = label + "扫描完成：\n" + (text or "")[:1500]
+        except Exception as exc:
+            results[scan_key] = {"ok": False, "label": label, "text": "", "error": str(exc)[:160]}
+            note = label + "扫描失败：" + str(exc)[:160]
+        _ai_note(task_id, username, scan_key, {"answer": "", "steps": note})
+        task = _AI_TASKS.get(username, {}).get(task_id)
+        if task is not None:
+            task.setdefault("steps", []).append(note)
+            _ai_task_save(username, task_id)
+
+    threads = []
+    for scan_key, label, fn in subs:
+        worker = threading.Thread(target=run, args=(scan_key, label, fn), daemon=True)
+        worker.start()
+        threads.append(worker)
+    for worker in threads:
+        worker.join(1200)
+    blocks = []
+    for scan_key, label, fn in subs:
+        item = results.get(scan_key) or {"ok": False, "label": label, "error": "超时未完成"}
+        if item.get("ok"):
+            blocks.append("【%s渠道】\n%s" % (label, item.get("text") or "（无输出）"))
+        else:
+            blocks.append("【%s渠道】扫描失败：%s（会诊时请注明缺此渠道证据）" % (label, item.get("error") or "超时"))
+    scan_summary = "\n\n".join(blocks)
+    _ai_note(task_id, username, "synthesis", {"answer": "", "steps": "四渠道扫描完成，开始会诊根因分析…"})
+    system = (
+        "你是 TraceLog 的资深 SRE 会诊专家。下面给出同一天（%s，北京时间）四个渠道各自的异常扫描结果。"
+        "请做跨渠道根因分析：1)先按时间对齐，梳理故障时间线；2)去重并交叉验证，区分『相关』与『因果』；"
+        "3)定位根因，每条根因必须附证据出处（来自哪个渠道/哪份报告/哪条日志/哪个指标）并给置信度(高/中/低)；"
+        "4)必要时调用工具回查原始日志或日报求证，不要凭空推断；5)给出解决方案与后续建议。"
+        "若某渠道扫描失败，明确说明证据缺口。用中文，先结论后依据，必要时用表格。" % date
+    )
+    user_content = "用户关注：%s\n\n===== 四渠道异常扫描结果 =====\n%s" % (str(message or "当天整体异常")[:500], scan_summary)
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user_content}]
+    headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
+    tools = [item for item in _custom_tools() if item["function"]["name"] in ("search_logs", "log_stats", "trace_lookup")] + _daily_tools()
+    steps = ["四渠道扫描：\n" + scan_summary[:3000]]
+    answer = ""
+    last = ""
+    for _round in range(10):
+        payload = {"model": model, "messages": messages, "temperature": 0.2, "tools": tools, "tool_choice": "auto"}
+        result = _ai_chat_call(base + "/chat/completions", payload, headers, timeout=300)
+        _ai_record_usage(username, "rootcause", model, result.get("usage") if isinstance(result, dict) else None)
+        if isinstance(result, dict) and result.get("error"):
+            raise ValueError(str((result["error"] or {}).get("message") or result["error"])[:180])
+        choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
+        msg = choice.get("message") or {}
+        calls = msg.get("tool_calls") or []
+        last = str(msg.get("content") or "")
+        if not calls:
+            answer = last
+            break
+        messages.append({"role": "assistant", "content": last or "", "tool_calls": calls})
+        for call in calls:
+            fn = call.get("function") or {}
+            name = str(fn.get("name") or "")
+            try:
+                args = json_lib.loads(fn.get("arguments") or "{}")
+            except Exception:
+                args = {}
+            steps.append("会诊求证 查询 %s：%s" % (name, json_lib.dumps(args, ensure_ascii=False)[:200]))
+            _ai_note(task_id, username, "synthesis", {"answer": "", "steps": "\n".join(steps[-6:])})
+            try:
+                outcome = _custom_tool_call(name, args, username)
+            except Exception as exc:
+                outcome = {"error": str(exc)[:200]}
+            messages.append({"role": "tool", "tool_call_id": str(call.get("id") or ""), "content": json_lib.dumps(outcome, ensure_ascii=False)[:12000]})
+    if not answer:
+        messages.append({"role": "user", "content": "请基于以上信息直接给出最终会诊结论：故障时间线、根因(附证据与置信度)、解决方案、建议。不要再调用工具。"})
+        result = _ai_chat_call(base + "/chat/completions", {"model": model, "messages": messages, "temperature": 0.2}, headers, timeout=300)
+        choice = (result.get("choices") or [{}])[0] if isinstance(result, dict) else {}
+        answer = str((choice.get("message") or {}).get("content") or "") or last or "会诊未能给出结论。"
+    return {"answer": answer[:200000], "steps": "\n\n".join(steps)[:12000]}
 
 
 def handle_mcp(self):
@@ -4143,14 +4588,21 @@ def handle_mcp(self):
     elif method == "ping":
         result = {}
     elif method == "tools/list":
-        result = {"tools": [{"name": item["function"]["name"], "description": item["function"]["description"], "inputSchema": item["function"]["parameters"]} for item in _custom_tools() if item["function"]["name"] not in ("query_alerts", "list_projects") and _mcp_enabled("vmlog")]}
+        tools = [item for item in _custom_tools() if item["function"]["name"] not in ("query_alerts", "list_projects") and _mcp_enabled("vmlog")]
+        if _mcp_enabled("daily"):
+            tools = tools + _daily_tools()
+        result = {"tools": [{"name": item["function"]["name"], "description": item["function"]["description"], "inputSchema": item["function"]["parameters"]} for item in tools]}
     elif method == "tools/call":
+        if not _ai_rate_ok("mcp:" + token, 60):
+            return self._json(200, {"jsonrpc": "2.0", "id": rid, "error": {"code": -32000, "message": "调用过于频繁，请稍后再试"}})
         params = req.get("params") or {}
         try:
             if str(params.get("name") or "") in ("query_alerts", "list_projects"):
                 raise ValueError("MCP 只查询 vmlog 日志，不查询 TraceLog 数据")
             if str(params.get("name") or "") in ("search_logs", "log_stats", "trace_lookup") and not _mcp_enabled("vmlog"):
                 raise ValueError("vmlog MCP 未启用")
+            if str(params.get("name") or "") in ("list_daily_reports", "read_daily_report", "digest_daily_reports") and not _mcp_enabled("daily"):
+                raise ValueError("日报 MCP 未启用")
             outcome = _custom_tool_call(str(params.get("name") or ""), params.get("arguments") or {}, "mcp")
             result = {"content": [{"type": "text", "text": json_lib.dumps(outcome, ensure_ascii=False)}], "isError": False}
         except Exception as exc:

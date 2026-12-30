@@ -467,12 +467,12 @@ h2 { font-size:15px; margin:0 0 12px; font-weight:650; }
 <div class="card" id="reportChart" style="margin-top:14px" hidden></div>
 <div class="card" id="reportTableCard" style="margin-top:14px;overflow:auto" hidden><table id="reportData"></table></div></section>
 
-<section class="page" id="page-ai"><div class="top"><h1>AI 运维</h1><div class="tools"><button id="aiSettings" class="gear" type="button" title="提示词设置">⚙</button><select id="aiProvider"><option value="aliyun">阿里云</option><option value="nightingale">夜莺</option><option value="vmlog">日志</option></select></div></div>
+<section class="page" id="page-ai"><div class="top"><h1>AI 运维</h1><div class="tools"><span id="aiUsage" class="meta" style="margin-right:8px"></span><button id="aiSettings" class="gear" type="button" title="提示词设置">⚙</button><select id="aiProvider"><option value="aliyun">阿里云</option><option value="nightingale">夜莺</option><option value="vmlog">日志</option><option value="daily">日报</option><option value="rootcause">汇总根因</option></select></div></div>
 <div class="ai-layout"><aside class="card ai-history"><button class="primary" id="aiNew" type="button">新建会话</button><div id="aiChatList" class="list"></div></aside><div class="card ai-panel"><div id="aiLog" class="ai-log"><div class="ai-empty" id="aiEmpty"><b>开始提问</b>可以直接问告警、机器状态或云上配置。</div></div>
 <form id="aiForm" class="ai-compose"><div id="aiShots" class="ai-shots"></div><textarea id="aiMessage" placeholder="输入问题，Enter 发送，可直接粘贴图片"></textarea><button class="primary" id="aiSend" type="submit">发送</button><button id="aiStop" type="button" disabled>暂停</button></form>
 </div></div></section>
 </main></div>
-<form class="modal" id="aiPromptForm" hidden><div class="sheet"><h2>提示词设置</h2><label>阿里云</label><textarea id="aliyunPrompt" maxlength="4000" placeholder="只在阿里云新建会话时发送一次"></textarea><label>夜莺</label><textarea id="nightingalePrompt" maxlength="4000" placeholder="只在夜莺新建会话时发送一次"></textarea><label>日志</label><textarea id="customPrompt" maxlength="4000" placeholder="每次日志分析提问都会作为系统要求带入"></textarea><div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" type="button" data-close="aiPromptForm">取消</button></div></div></form>
+<form class="modal" id="aiPromptForm" hidden><div class="sheet"><h2>提示词设置</h2><label>阿里云</label><textarea id="aliyunPrompt" maxlength="4000" placeholder="只在阿里云新建会话时发送一次"></textarea><label>夜莺</label><textarea id="nightingalePrompt" maxlength="4000" placeholder="只在夜莺新建会话时发送一次"></textarea><label>日志 / 日报</label><textarea id="customPrompt" maxlength="4000" placeholder="日志分析与日报分析提问都会作为系统要求带入"></textarea><div class="actions"><button class="primary" type="submit">保存</button><button class="ghost" type="button" data-close="aiPromptForm">取消</button></div></div></form>
 <form class="modal" id="renameForm" hidden><div class="sheet"><h2>重命名会话</h2><label>会话名称</label><input id="renameTitle" required /><input id="renameId" type="hidden" /><div class="actions"><button class="primary" type="submit">确定</button><button class="ghost" type="button" data-close="renameForm">取消</button></div></div></form>
 <form class="modal" id="aiChannelForm" hidden><div class="sheet"><h2>为新会话选择渠道</h2><div class="ai-channel-pick" id="aiChannelPick"></div><div class="actions"><button class="ghost" type="button" data-close="aiChannelForm">取消</button></div></div></form>
 <script>
@@ -499,8 +499,8 @@ async function api(url, options) {
 function esc(value) { return String(value ?? "").replace(/[&<>"]/g, (ch) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[ch])); }
 function fmt(value) { return value ? String(value).replace("T"," ").slice(0,19) : ""; }
 document.querySelectorAll(".nav button").forEach((button) => { button.onclick = () => { document.body.classList.toggle("ai-open", button.dataset.page === "ai"); document.querySelectorAll(".nav button").forEach((item) => item.classList.remove("active")); button.classList.add("active"); document.querySelectorAll(".page").forEach((page) => page.classList.remove("show")); $("page-" + button.dataset.page).classList.add("show"); try { localStorage.setItem("tracelog-page", button.dataset.page); } catch (error) {} if (button.dataset.page === "trace") $("traceWork").hidden = true; if (button.dataset.page === "stats") loadSavedStats(); if (button.dataset.page === "datasources") loadDataSources(); if (button.dataset.page === "home") loadHome(); if (button.dataset.page === "reports") { loadDataSources("report"); loadSavedReports(); } if (button.dataset.page === "alerts") loadAlerts(); if (button.dataset.page === "alert-reports") loadAlertReports(); if (button.dataset.page === "stats") loadProjectStats(); if (button.dataset.page === "audit") loadAudit(); if (button.dataset.page === "ai") requestAnimationFrame(() => requestAnimationFrame(() => { const log = $("aiLog"); if (log) log.scrollTop = log.scrollHeight; })); }; });
-$("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } catch (error) { $("loginStatus").textContent = error.message; } };
-$("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } catch (error) { $("loginStatus").textContent = error.message; } };
+$("loginForm").onsubmit = async (event) => { event.preventDefault(); try { await api("/api/login", { method:"POST", body: formBody(event.target) }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog, me.aiDaily, me.aiRootcause); } catch (error) { $("loginStatus").textContent = error.message; } };
+$("anonymousLogin").onclick = async () => { $("loginStatus").textContent = ""; try { await api("/api/login/anonymous", { method:"POST" }); const me = await api("/api/me"); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog, me.aiDaily, me.aiRootcause); } catch (error) { $("loginStatus").textContent = error.message; } };
 $("logout").onclick = async () => { await fetch("/api/logout", { method:"POST" }); location.reload(); };
 let current = null, savedLinks = [], statsRows = [], statsKind = "api", statsSortKey = "hits", statsSortDir = -1, statsNewMode = false, slowMs = 500;
 function isLoose(key) { return String(key || "").startsWith("unlinked:"); }
@@ -1084,15 +1084,16 @@ async function loadHome() {
     $("homeReports").querySelectorAll("button").forEach((button) => button.onclick = async () => { document.querySelector('[data-page="reports"]').click(); await loadSavedReports(); actSavedReport(button.dataset.id, "view"); });
   } catch (error) { $("homeReports").innerHTML = "<p class='meta'>" + esc(error.message) + "</p>"; }
 }
-function syncAiProviders(aliyun, nightingale, custom, vmlog) {
+function syncAiProviders(aliyun, nightingale, custom, vmlog, daily, rootcause) {
   const select = $("aiProvider");
-  [...select.options].forEach((option) => { option.hidden = option.value === "aliyun" ? !aliyun : option.value === "nightingale" ? !nightingale : !vmlog; });
+  [...select.options].forEach((option) => { option.hidden = option.value === "aliyun" ? !aliyun : option.value === "nightingale" ? !nightingale : option.value === "daily" ? !daily : option.value === "rootcause" ? !rootcause : !vmlog; });
   const visible = [...select.options].filter((option) => !option.hidden);
   if (visible.length && select.selectedOptions[0].hidden) select.value = visible[0].value;
   select.hidden = false;
   loadAiChats();
 }
-async function enter(name, isAdmin, canCreate, canData, canReport, canAi, aiAliyun, aiNightingale, aiCustom, aiVmlog) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); document.querySelectorAll("[data-ai]").forEach((el) => { el.hidden = !(isAdmin || canAi); }); syncAiProviders(aiAliyun !== false, aiNightingale !== false, !!aiCustom, !!aiVmlog); $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); let savedPage = "home"; try { savedPage = localStorage.getItem("tracelog-page") || "home"; } catch (error) {} const savedButton = document.querySelector('.nav button[data-page="' + savedPage + '"]'); if (savedButton && !savedButton.hidden && savedPage !== "home") savedButton.click(); }
+async function enter(name, isAdmin, canCreate, canData, canReport, canAi, aiAliyun, aiNightingale, aiCustom, aiVmlog, aiDaily, aiRootcause) { document.body.classList.add("authed"); window.isAdmin = !!isAdmin; window.canReport = !!(isAdmin || canReport); $("who").textContent = name; $("avatar").textContent = (name || "U").slice(0,1).toUpperCase(); document.querySelectorAll("[data-admin]").forEach((el) => { el.hidden = !isAdmin; }); document.querySelectorAll("[data-data]").forEach((el) => { el.hidden = !(isAdmin || canData); }); document.querySelectorAll("[data-report]").forEach((el) => { el.hidden = !(isAdmin || canReport); }); document.querySelectorAll("[data-ai]").forEach((el) => { el.hidden = !(isAdmin || canAi); }); syncAiProviders(aiAliyun !== false, aiNightingale !== false, !!aiCustom, !!aiVmlog, !!aiDaily, !!aiRootcause);
+  try { const usage = await api("/api/ai/usage", { method:"POST", body:new URLSearchParams() }); $("aiUsage").textContent = usage.quota > 0 ? ("今日用量 " + usage.today + " / " + usage.quota + " tokens") : ("今日用量 " + usage.today + " tokens"); } catch (error) {} $("newProject").hidden = !(isAdmin || canCreate); $("traceWork").hidden = true; await loadFields(); await loadSources(); await loadProjects(); await loadSavedStats(); await loadLinks(); await loadHome(); if (isAdmin) loadUsers(); let savedPage = "home"; try { savedPage = localStorage.getItem("tracelog-page") || "home"; } catch (error) {} const savedButton = document.querySelector('.nav button[data-page="' + savedPage + '"]'); if (savedButton && !savedButton.hidden && savedPage !== "home") savedButton.click(); }
 let dataSources = [];
 
 function fillSourceSelect(select, selected) {
@@ -2066,7 +2067,7 @@ function drawAiTurns() {
 function nightingaleReply(item) {
   const source = String(item && item.sources || "");
   if (source.includes("夜莺")) return true;
-  if (source.includes("阿里云") || source.includes("千问") || source.includes("日志")) return false;
+  if (source.includes("阿里云") || source.includes("千问") || source.includes("日志") || source.includes("日报") || source.includes("汇总根因")) return false;
   return $("aiProvider") && $("aiProvider").value === "nightingale";
 }
 function thoughtInAnswer(answer) {
@@ -2345,8 +2346,8 @@ window.addEventListener("beforeunload", () => { if (!aiClient || aiDeleted.has(a
 try { aiTurns = JSON.parse(localStorage.getItem("tracelog-ai-" + aiClient) || "[]"); } catch (error) { aiTurns = []; }
 drawAiTurns();
 loadAiChats().then(() => restoreAiProvider());
-const AI_CHANNELS = { aliyun: "阿里云", nightingale: "夜莺", vmlog: "日志" };
-const AI_CHANNEL_DESC = { aliyun: "云上配置与资源分析", nightingale: "监控告警与指标诊断", vmlog: "vmlog 日志查询与分析" };
+const AI_CHANNELS = { aliyun: "阿里云", nightingale: "夜莺", vmlog: "日志", daily: "日报", rootcause: "汇总根因" };
+const AI_CHANNEL_DESC = { aliyun: "云上配置与资源分析", nightingale: "监控告警与指标诊断", vmlog: "vmlog 日志查询与分析", daily: "每日 HTML 报告分析", rootcause: "四渠道会诊·根因分析" };
 $("aiNew").onclick = () => {
   const select = $("aiProvider");
   const items = Object.keys(AI_CHANNELS).filter((value) => [...select.options].some((option) => option.value === value && !option.hidden));
@@ -2492,5 +2493,5 @@ $("aiForm").addEventListener("submit", async (event) => {
   $("aiForm").requestSubmit();
 }, true);
 updateAiButton();
-fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog); } });
+fetch("/api/me").then(async (res) => { if (res.ok) { const me = await res.json(); enter(me.username, me.isAdmin, me.canCreateProject, me.canDataSource, me.canReport, me.canAi, me.aiAliyun, me.aiNightingale, me.aiCustom, me.aiVmlog, me.aiDaily, me.aiRootcause); } });
 </script></body></html>
